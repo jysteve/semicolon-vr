@@ -1,0 +1,17 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!1045 &1
+EditorBuildSettings:
+  m_ObjectHideFlags: 0
+  serializedVersion: 2
+  m_Scenes:
+  - enabled: 1
+    path: Assets/Core/Networking/Bootstrap.unity
+    guid: 2528b74c841a64e978d8a5fababdc5b0
+  - enabled: 1
+    path: Assets/Game/Scenes/TestRoom.unity
+    guid: 296ca52d878c14939b0d6c0932a76c98
+  m_configObjects:
+    com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+    com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 88bee6147c2dc42d98ed031e0032db28, type: 2}
+    com.unity.xr.openxr.settings4: {fileID: 11400000, guid: 0d475dabe63cf46cfa1a72f7ebe57207, type: 2}
