@@ -22,11 +22,11 @@ namespace Semicolon.Games.JumpMap.Editor
             var bridgeMaterial = Material("Bridge", new Color(1f, .64f, .14f));
             var stationMaterial = Material("VRStation", new Color(.24f, .65f, .42f));
             Cube("Start", new Vector3(0f, 0f, 1.5f), new Vector3(5f, 1f, 3f), islandMaterial);
-            Cube("Finish Island", new Vector3(0f, 0f, 8.5f), new Vector3(5f, 1f, 3f), islandMaterial);
-            var bridge = Cube("VR Movable Bridge", new Vector3(3f, .25f, 5f), new Vector3(2.5f, .5f, 4.2f), bridgeMaterial);
+            Cube("Finish Island", new Vector3(0f, 0f, 9.5f), new Vector3(5f, 1f, 3f), islandMaterial);
+            var bridge = Cube("VR Movable Bridge", new Vector3(8f, .25f, 5.5f), new Vector3(2.5f, .5f, 5.2f), bridgeMaterial);
             var handle = bridge.GetComponent<Collider>();
-            Cube("VR Station", new Vector3(4.5f, -.25f, 5f), new Vector3(2f, .5f, 2f), stationMaterial);
-            var finish = Cube("Finish Trigger", new Vector3(0f, 1f, 9.3f), new Vector3(3f, 2f, .3f), islandMaterial);
+            Cube("VR Station", new Vector3(9.5f, -.25f, 5.5f), new Vector3(2f, .5f, 2f), stationMaterial);
+            var finish = Cube("Finish Trigger", new Vector3(0f, 1f, 10.3f), new Vector3(3f, 2f, .3f), islandMaterial);
             finish.GetComponent<Renderer>().enabled = false;
             finish.GetComponent<BoxCollider>().isTrigger = true;
             var finishScript = finish.AddComponent<JumpMapFinish>();

@@ -9,10 +9,10 @@ namespace Semicolon.Games.JumpMap
     {
         [SerializeField] private Transform bridge;
         [SerializeField] private Collider grabHandle;
-        [SerializeField] private float parkedX = 3f;
+        [SerializeField] private float parkedX = 8f;
         [SerializeField] private float connectedX = 0f;
         [SerializeField] private float bridgeY = 0.25f;
-        private readonly NetworkVariable<float> bridgeX = new(3f);
+        private readonly NetworkVariable<float> bridgeX = new(8f);
         private readonly NetworkVariable<bool> completed = new(false);
         private bool leftGrabbing, rightGrabbing;
         private Camera questCamera;
@@ -34,7 +34,7 @@ namespace Semicolon.Games.JumpMap
             {
                 foreach (var player in FindObjectsByType<Semicolon.Core.CoopPlayer>())
                     if (player.IsOwner && player.Role == Semicolon.Core.CoopPlayer.PlayerRole.VR)
-                        player.transform.position = new Vector3(4.5f, 0f, 5f);
+                        player.transform.position = new Vector3(9.5f, 0f, 5.5f);
                 var cameraObject = GameObject.Find("QuestCamera");
                 if (cameraObject != null)
                 {
@@ -42,7 +42,7 @@ namespace Semicolon.Games.JumpMap
                     questRig = cameraObject.transform.parent;
                     oldRigPosition = questRig.position;
                     oldRigRotation = questRig.rotation;
-                    questRig.SetPositionAndRotation(new Vector3(4.5f, 1.5f, 5f), Quaternion.Euler(0f, -90f, 0f));
+                    questRig.SetPositionAndRotation(new Vector3(9.5f, 1.5f, 5.5f), Quaternion.Euler(0f, -90f, 0f));
                 }
                 connectionPanel = GameObject.Find("QuestConnectionPanel");
                 if (connectionPanel != null) connectionPanel.SetActive(false);
@@ -83,7 +83,7 @@ namespace Semicolon.Games.JumpMap
 
         private void ApplyPosition()
         {
-            if (bridge != null) bridge.position = new Vector3(bridgeX.Value, bridgeY, 5f);
+            if (bridge != null) bridge.position = new Vector3(bridgeX.Value, bridgeY, 5.5f);
         }
 
         private void DriveController(XRNode node, ref bool grabbing)
