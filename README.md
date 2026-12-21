@@ -9,6 +9,6 @@
 
 Quest APK의 키패드 표시, 손으로 키패드 선택, PC–Quest 연결 성공을 사용자가 확인했습니다. **게임 Scene 전환과 2인 게임 플레이 동기화는 아직 확인되지 않았습니다.** 게임용 VR 이동·잡기·네트워크 리그도 아직 구현되지 않았습니다. 이 구분을 유지하며 개발해 주세요.
 
-Unity Hub에는 이 `UnityProject` 폴더를 추가합니다. 첫 실행 때 Unity가 `Library`를 다시 만들며 패키지를 가져옵니다. **`Semicolon > Build Test Room`은 기존 Scene/Prefab을 다시 생성하므로 새 프로젝트를 열 때 실행하지 마세요.**
+Unity Hub에는 이 `semicolon-vr` 폴더를 추가합니다. 첫 실행 때 Unity가 `Library`를 다시 만들며 패키지를 가져옵니다. **`Semicolon > Build Test Room`은 기존 Scene/Prefab을 다시 생성하므로 새 프로젝트를 열 때 실행하지 마세요.**
 
 문서: [팀 공용 안내와 GitHub 설정](TEAM_GUIDE.md) · [시작](Documentation/GETTING_STARTED.md) · [Quest 접속 화면](Documentation/QUEST_SCREEN.md) · [현재 상태](Documentation/STATUS.md)

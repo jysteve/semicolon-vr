@@ -17,7 +17,7 @@ BuildProfilePlayerSettings:
   useOnDemandResources: 0
   accelerometerFrequency: 60
   companyName: DefaultCompany
-  productName: UnityProject
+  productName: semicolon-vr
   defaultCursor: {fileID: 0}
   cursorHotspot: {x: 0, y: 0}
   m_SplashScreenBackgroundColor: {r: 0.13725491, g: 0.12156863, b: 0.1254902, a: 1}
@@ -165,6 +165,10 @@ BuildProfilePlayerSettings:
   bundleVersion: 0.1.0
   preloadedAssets:
   - {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
+  - {fileID: 2880959095751049239, guid: 88bee6147c2dc42d98ed031e0032db28, type: 2}
+  - {fileID: 11400000, guid: 03f84c4f92c044a699d25bad83f511cb, type: 2}
+  - {fileID: 7374847554567090605, guid: 0d475dabe63cf46cfa1a72f7ebe57207, type: 2}
+  - {fileID: 11400000, guid: be4bf6a8c8b54445e9ea21278e1a31e9, type: 2}
   metroInputSource: 0
   wsaTransparentSwapchain: 0
   xboxOneDisableKinectGpuReservation: 1

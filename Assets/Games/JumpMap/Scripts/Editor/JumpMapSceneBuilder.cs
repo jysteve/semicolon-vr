@@ -10,6 +10,20 @@ namespace Semicolon.Games.JumpMap.Editor
     {
         private const string Root = "Assets/Games/JumpMap/";
 
+        [MenuItem("Semicolon/Open Jump Map Test")]
+        public static void OpenTest()
+        {
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                EditorSceneManager.OpenScene("Assets/Core/Networking/Bootstrap.unity");
+        }
+
+        [MenuItem("Semicolon/Open Jump Map Preview")]
+        public static void OpenPreview()
+        {
+            if (EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo())
+                EditorSceneManager.OpenScene(Root + "Scenes/JumpMap.unity");
+        }
+
         [MenuItem("Semicolon/Build Jump Map")]
         public static void Build()
         {
