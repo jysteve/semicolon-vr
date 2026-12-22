@@ -17,14 +17,14 @@ namespace Semicolon.Games.Puzzle
     {
         [Header("퍼즐 데이터")]
         [SerializeField] private ValveDefinition[] valves;
-        [Tooltip("valves와 같은 개수. 예: A-1, B-2, C-3, D-4")]
+        [Tooltip("valves와 같은 개수. 예: A-7, C-7, D-3, A-3")]
         [SerializeField] private string[] sectorCodes;
         [SerializeField] private CoopGameState gameState;
 
         [Header("1막 규칙")]
-        [SerializeField] private int solvesToWin = 3;
+        [SerializeField] private int solvesToWin = 5;
         [SerializeField] private int maxMistakes = 3;
-        [SerializeField] private float roundSeconds = 50f;
+        [SerializeField] private float roundSeconds = 120f;
 
         [Header("테스트용 (에디터 혼자 시험할 때)")]
         [Tooltip("켜면 2인 접속이 있어야 시작된다. 혼자 시험할 때만 끈다.")]
@@ -59,23 +59,54 @@ namespace Semicolon.Games.Puzzle
         double remoteUntil;
         float nextSend;
         bool sent;
+        public readonly NetworkVariable<bool> BreakerHeld=new();
+        public bool CanWire=>Solo || BreakerHeld.Value;
+        public void SetBreaker(bool held)
+        {
+            if(!IsHost || Solo)return;
+            bool active=held && Running.Value && Mission==3 && Unlocked.Value;
+            if(BreakerHeld.Value==active)return;
+            BreakerHeld.Value=active;
+            if(!active)Plug.Value=-1;
+            Revision.Value++;
+        }
+
+        public bool FinalSync=>Running.Value && Mission==2 && Progress.Value==2;
+        double HoldPhase=>FinalSync?-Seed.Value:PracticeComplete?PracticeEnd.Value:IntroUntil.Value;
+        double lastHoldPhase;
+        void SyncTick()
+        {
+            bool press=Keyboard.current?.enterKey.isPressed==true;
+            enterReleased|=!press;
+            bool pc=enterReleased && press;
+            bool vr=Solo || (gripReleased && NetworkManager.ServerTime.Time<remoteUntil);
+            PcReady.Value=pc && vr?Advance(PcReady.Value,true):0;
+            VrReady.Value=vr?1:0;
+            if(PcReady.Value<1)return;
+            Progress.Value=0;
+            Solved.Value=solvesToWin;
+            Finish(true);
+        }
+
         public void SetQuestHold(bool pressed)
         {
-            if(IsHost || PracticeComplete || (!Instructions && !Practice.Value)){sent=false;return;}
-            if(pressed==sent && (!pressed || Time.unscaledTime<nextSend)) return;
+            if(IsHost || (!Instructions && !Practice.Value && !FinalSync)){sent=false;return;}
+            if(lastHoldPhase==HoldPhase && pressed==sent && (!pressed || Time.unscaledTime<nextSend)) return;
             sent=pressed;
             nextSend=Time.unscaledTime+.12f;
-            HoldRpc(pressed,IntroUntil.Value);
+            lastHoldPhase=HoldPhase;
+            HoldRpc(pressed,HoldPhase);
         }
 
         [Rpc(SendTo.Server,InvokePermission=RpcInvokePermission.Everyone)]
         void HoldRpc(bool pressed,double intro,RpcParams rpc=default)
         {
             ulong id=rpc.Receive.SenderClientId;
-            if((!Instructions && !Practice.Value) || PracticeComplete || intro!=IntroUntil.Value || Solo || id==NetworkManager.ServerClientId ||
+            if((!Instructions && !Practice.Value && !FinalSync) || intro!=HoldPhase || Solo || id==NetworkManager.ServerClientId ||
                 !NetworkManager.ConnectedClients.TryGetValue(id,out var c) || !c.PlayerObject ||
                 !c.PlayerObject.TryGetComponent<CoopPlayer>(out var player) ||
                 player.OwnerClientId!=id || player.Role!=CoopPlayer.PlayerRole.VR) return;
+            if(FinalSync && !pressed)gripReleased=true;
             remoteUntil=pressed?NetworkManager.ServerTime.Time+.45:0;
         }
 
@@ -105,7 +136,18 @@ namespace Semicolon.Games.Puzzle
         public readonly NetworkVariable<int> RemainingSeconds=new();
         public int Stars=>Result.Value==PuzzleResult.Won?Mathf.Clamp(3-Mistakes.Value,1,3):0;
         public float TimeLeft => Mathf.Max(0f, (float)(RoundEndTime.Value - NetworkManager.ServerTime.Time));
-        public string SectorCode(int sector) => sector >= 0 && sector < sectorCodes.Length ? sectorCodes[sector] : "-";
+        int codeSeed;
+        int[] codeOrder;
+        public string SectorCode(int sector)
+        {
+            if(sector<0 || sector>=sectorCodes.Length)return "-";
+            if(codeOrder==null || codeSeed!=Seed.Value)
+            {
+                codeSeed=Seed.Value;
+                codeOrder=Shuffle(codeSeed ^ 9321,sectorCodes.Length);
+            }
+            return sectorCodes[codeOrder[sector]];
+        }
         public ValveDefinition Valve(int index) => valves[index];
 
         // VR 콘솔의 안내판용: 같은 Seed에서 모든 기기가 같은 짝짓기를 계산한다.
@@ -117,26 +159,63 @@ namespace Semicolon.Games.Puzzle
         public bool SoloTest => Solo;
         public readonly NetworkVariable<bool> Unlocked=new();
         public readonly NetworkVariable<int> Progress=new(), Cell=new(6), Revision=new();
-        public int Mission => Mathf.Min(Solved.Value,2);
-        int[] sequence;
+        public int Mission=>Solved.Value==2?3:Solved.Value>=4?2:Solved.Value%2;
+        public bool ReturnLeg=>Mission==2 && Progress.Value==1;
+        public int Destination=>ReturnLeg?6:2;
+        public int Required=>Solved.Value switch {1=>4,2=>2,3=>5,_=>1};
+        int[] sequence, manifold;
+        public int ValveSector=>CurrentLeakSector.Value;
+        public readonly NetworkVariable<int> Plug=new(-1), WiredMask=new();
+        public string WiringHint=>$"{manifold[0]+1}–{manifold[1]+1}   {manifold[2]+1}–{manifold[3]+1}";
+        int Partner(int pin)=>manifold[System.Array.IndexOf(manifold,pin)^1];
+
+        bool Connect(int pin)
+        {
+            if((WiredMask.Value & (1<<pin))!=0)return false;
+            int from=Plug.Value;
+            if(from<0){Plug.Value=pin;return false;}
+            Plug.Value=-1;
+            if(from==pin)return false;
+            if(Partner(from)!=pin){Error();return false;}
+            WiredMask.Value|=(1<<from)|(1<<pin);
+            return ++Progress.Value==Required;
+        }
         public string KeyLabel(int i)=>"ABCD"[Shuffle(Seed.Value ^ 1709,4)[i]].ToString();
-        public string SequenceText => sequence==null?"":$"{KeyLabel(sequence[0])}   {KeyLabel(sequence[1])}   {KeyLabel(sequence[2])}";
-        public bool Blocked(int cell)=>cell==4 || cell==((Seed.Value&1)==0?1:7);
+        public string SequenceText {get;private set;}
+        int PowerKey=>sequence[Solved.Value==3?4-Progress.Value:Progress.Value];
+        void PreparePower()
+        {
+            sequence=Shuffle(Random.Range(1,int.MaxValue),4);
+            if(Solved.Value==3)
+            {
+                System.Array.Resize(ref sequence,5);
+                sequence[4]=sequence[Random.Range(0,3)];
+            }
+            SequenceText=string.Join(" ",System.Array.ConvertAll(sequence,KeyLabel));
+        }
+        public bool Blocked(int cell)=>cell==4 || cell==((((Seed.Value&1)==0)^ReturnLeg)?1:7);
         public int PracticeHint
         {
             get
             {
                 if(!Solo || !Running.Value || !Unlocked.Value)return 0;
-                if(Mission==0)return permutation[CurrentLeakSector.Value]+1;
-                if(Mission==1)return sequence[Progress.Value]+1;
-                int c=Cell.Value;
-                if(Blocked(1)) return c==0||c==3?3:c==6||c==7?4:2;
-                return c==8||c==5?2:c==6||c==3?2:4;
+                if(Mission==0)return permutation[ValveSector]+1;
+                if(Mission==1)return PowerKey+1;
+                if(Mission==3)
+                {
+                    if(Plug.Value>=0)return Partner(Plug.Value)+1;
+                    for(int pin=0;pin<4;pin++)if((WiredMask.Value & (1<<pin))==0)return pin+1;
+                }
+                int c=ReturnLeg?8-Cell.Value:Cell.Value;
+                int key=Blocked(ReturnLeg?7:1)
+                    ? (c==0||c==3?3:c==6||c==7?4:2)
+                    : (c==8||c==5||c==6||c==3?2:4);
+                return ReturnLeg?5-key:key;
             }
         }
         public void UnlockAt(int sector)
         {
-            if(IsHost && Running.Value && !PracticeComplete && sector==CurrentLeakSector.Value)Unlocked.Value=true;
+            if(IsHost && Running.Value && !PracticeComplete && !FinalSync && sector==CurrentLeakSector.Value)Unlocked.Value=true;
         }
 
         private double nextRemoteInput;
@@ -154,7 +233,7 @@ namespace Semicolon.Games.Puzzle
         public bool ValidSetup()
         {
             if (!gameState || valves == null || sectorCodes == null || valves.Length != 4 ||
-                valves.Length != sectorCodes.Length || solvesToWin < 1 || solvesToWin > valves.Length ||
+                valves.Length != sectorCodes.Length || solvesToWin != 5 ||
                 maxMistakes < 1 || roundSeconds <= 0) return false;
             for (int i = 0; i < valves.Length; i++)
             {
@@ -170,6 +249,7 @@ namespace Semicolon.Games.Puzzle
             if (!ValidSetup()) Debug.LogError("[Puzzle] Invalid station configuration.", this);
             else
             {
+                if (IsClient && !GetComponent<PuzzleAudio>()) gameObject.AddComponent<PuzzleAudio>();
                 if (IsHost && !GetComponent<StationDeck>()) gameObject.AddComponent<StationDeck>();
                 if (IsClient && (!IsHost || Solo) && !GetComponent<ValveConsole>()) gameObject.AddComponent<ValveConsole>();
                 if (IsHost && !Solo) NetworkManager.SceneManager.OnLoadEventCompleted += OnStationLoaded;
@@ -212,6 +292,7 @@ namespace Semicolon.Games.Puzzle
                 if (gameState.Phase.Value != MatchPhase.Playing) { Debug.LogWarning("[Puzzle] 2인 접속이 필요합니다.", this); return; }
             }
 
+            LaunchFadeStart=-1f;
             Practice.Value=Briefing;
             IntroUntil.Value=0;
             if(Practice.Value)
@@ -223,22 +304,30 @@ namespace Semicolon.Games.Puzzle
             BeginPuzzle();
         }
 
+        void FinishPractice()
+        {
+            Unlocked.Value=false;
+            PracticeEnd.Value=NetworkManager.ServerTime.Time+.45;
+            PcReady.Value=VrReady.Value=0;
+            enterReleased=gripReleased=false;
+            remoteUntil=PracticeEnd.Value;
+        }
+
+        internal const float FadeOut=.36f;
+        internal float LaunchFadeStart { get; private set; } = -1f;
+
         void PracticeTick()
         {
-            if(PracticeComplete)
-            {
-                if(NetworkManager.ServerTime.Time<PracticeEnd.Value)return;
-            }
-            else
-            {
-                bool press=Keyboard.current?.enterKey.isPressed==true;
-                bool pinch=NetworkManager.ServerTime.Time<remoteUntil;
-                enterReleased|=!press;
-                gripReleased|=!pinch;
-                PcReady.Value=Advance(PcReady.Value,enterReleased && press);
-                VrReady.Value=Solo?1:Advance(VrReady.Value,gripReleased && pinch);
-                if(PcReady.Value<1 || VrReady.Value<1)return;
-            }
+            bool press=Keyboard.current?.enterKey.isPressed==true;
+            bool pinch=NetworkManager.ServerTime.Time<remoteUntil;
+            enterReleased|=!press;
+            gripReleased|=!pinch;
+            PcReady.Value=Advance(PcReady.Value,enterReleased && press);
+            VrReady.Value=Solo?1:Advance(VrReady.Value,gripReleased && pinch);
+            if(PcReady.Value<1 || VrReady.Value<1)return;
+            if(!PracticeComplete){FinishPractice();return;}
+            if(LaunchFadeStart<0)LaunchFadeStart=Time.unscaledTime;
+            if(Time.unscaledTime-LaunchFadeStart<FadeOut)return;
             Practice.Value=false;
             PracticeEnd.Value=0;
             BeginPuzzle();
@@ -247,14 +336,24 @@ namespace Semicolon.Games.Puzzle
         void BeginPuzzle()
         {
             int n = valves.Length;
-            Seed.Value = Random.Range(1, int.MaxValue);
+            int seed=Random.Range(1,int.MaxValue);
+            Seed.Value=seed==Seed.Value?seed+1:seed;
             permutation = Shuffle(Seed.Value, n);
-            sequence=Shuffle(Random.Range(1,int.MaxValue),4);
+            BreakerHeld.Value=false;
+            Plug.Value=-1;
+            WiredMask.Value=0;
+            manifold=Shuffle(Random.Range(1,int.MaxValue),4);
             Unlocked.Value=false;
             Progress.Value=0;
             Cell.Value=6;
             Revision.Value++;
             leakOrder = Shuffle(unchecked(Seed.Value ^ 0x5bd1e995), n);
+            // Visit each bay once before the bridge. Avoid short, straight runs.
+            if(!Practice.Value)
+            {
+                int[][] routes={new[]{1,3,0,2,1},new[]{2,0,3,1,2},new[]{3,1,0,2,3},new[]{2,1,3,0,2}};
+                leakOrder=routes[Seed.Value%routes.Length];
+            }
             leakCursor = 0;
 
             nextRemoteInput = 0;
@@ -268,6 +367,7 @@ namespace Semicolon.Games.Puzzle
 
         private void Finish(bool won)
         {
+            BreakerHeld.Value=false;
             Unlocked.Value=false;
             Practice.Value=false;
             PracticeEnd.Value=0;
@@ -292,6 +392,7 @@ namespace Semicolon.Games.Puzzle
             if (PracticeComplete)return;
             if (!Practice.Value && TimeLeft <= 0) { Finish(false); return; }
             if (!Unlocked.Value || valveIndex < 0 || valveIndex >= permutation.Length) return;
+            if(Mission==3 && (!CanWire || (!Solo && Keyboard.current?.eKey.isPressed!=true)))return;
             ulong sender = rpc.Receive.SenderClientId;
             if (!NetworkManager.ConnectedClients.TryGetValue(sender, out var client)) return;
             if (Solo)
@@ -309,32 +410,47 @@ namespace Semicolon.Games.Puzzle
             }
 
             Revision.Value++;
-            if(Mission==0 && valveIndex!=permutation[CurrentLeakSector.Value]) { Error(); return; }
+            if(Mission==0)
+            {
+                if(valveIndex!=permutation[ValveSector]){Progress.Value=0;Error();return;}
+            }
+            if(Mission==3)
+            {
+                if(!Connect(valveIndex))return;
+                BreakerHeld.Value=false;
+            }
             if(Practice.Value)
             {
-                Unlocked.Value=false;
-                PracticeEnd.Value=NetworkManager.ServerTime.Time+3;
+                FinishPractice();
                 return;
             }
             if(Mission==1)
             {
-                if(valveIndex!=sequence[Progress.Value]) {Progress.Value=0;Error();return;}
+                if(valveIndex!=PowerKey) {Progress.Value=0;Error();return;}
                 Progress.Value++;
-                if(Progress.Value<3)return;
+                if(Progress.Value<Required)return;
             }
             if(Mission==2)
             {
                 int c=Cell.Value;
                 int next=c+(valveIndex switch {0=>-1,1=>-3,2=>3,_=>1});
                 if(next<0 || next>8 || (valveIndex==0 && c%3==0) || (valveIndex==3 && c%3==2))return;
-                if(Blocked(next)){Cell.Value=6;Error();return;}
+                if(Blocked(next)){Cell.Value=ReturnLeg?2:6;Error();return;}
                 Cell.Value=next;
-                if(next!=2)return;
+                if(next!=Destination)return;
+                if(!ReturnLeg){Progress.Value=1;return;}
+                Unlocked.Value=false;
+                Progress.Value=2;
+                PcReady.Value=VrReady.Value=0;
+                remoteUntil=0;
+                enterReleased=gripReleased=false;
+                return;
             }
             Unlocked.Value=false;
             Progress.Value=0;
             Solved.Value++;
             if(Solved.Value>=solvesToWin){Finish(true);return;}
+            if(Mission==1)PreparePower();
             CurrentLeakSector.Value=leakOrder[++leakCursor];
         }
 
@@ -359,6 +475,7 @@ namespace Semicolon.Games.Puzzle
             {
                 if(Briefing) ReadyTick();
                 else if(Practice.Value && Running.Value)PracticeTick();
+                else if(FinalSync)SyncTick();
                 DebugKeys();
             }
         }

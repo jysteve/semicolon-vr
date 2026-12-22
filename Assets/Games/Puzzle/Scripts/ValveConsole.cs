@@ -37,9 +37,9 @@ namespace Semicolon.Games.Puzzle
         string ResultStatus()
         {
             float t=Time.time-resultTime;
-            if(t>=11.6f)return PuzzleCopy.Score(game);
-            if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<11.6f?"착륙 중":"달 착륙 완료";
-            return t<5?"기압 위험":t<8?"착륙 중지":t<11.6f?"구조 신호 송신":"구조 대기";
+            if(t>=MissionFinale.End)return PuzzleCopy.Score(game);
+            if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<MissionFinale.Approach?"달 궤도 진입 중":"착륙 중";
+            return t<5?"기압 위험":t<MissionFinale.Approach?"자세 제어 상실":"구조 신호 송신";
         }
         readonly Transform[] caps=new Transform[4];
         readonly TextMesh[] legends=new TextMesh[4];
@@ -50,7 +50,7 @@ namespace Semicolon.Games.Puzzle
         int lastCell=-1, feedbackIndex=-1, errors, solved, previousProgress, previousCell;
         float feedbackTime=-1;
         bool failed;
-        LineRenderer success;
+        LineRenderer success, cable;
         void BuildChart()
         {
             chart=new GameObject("Guidance");
@@ -76,6 +76,13 @@ namespace Semicolon.Games.Puzzle
             success.transform.SetParent(board,false);
             success.useWorldSpace=false;
             success.loop=true;
+            cable=new GameObject("Patch cable").AddComponent<LineRenderer>();
+            cable.transform.SetParent(board,false);
+            cable.useWorldSpace=false;
+            cable.positionCount=13;
+            cable.startWidth=cable.endWidth=.012f;
+            cable.sharedMaterial=cyan;
+            cable.enabled=false;
             success.sharedMaterial=Paint(PuzzleStyle.Success);
             success.positionCount=40;
             success.startWidth=success.endWidth=.014f;
@@ -135,7 +142,9 @@ namespace Semicolon.Games.Puzzle
         int mode=-1, seed, selected = -1;
         float lastPress = -1;
         PuzzleHands hands;
+        int previewStep;
         bool aligned, aimed;
+        float lastPointerTime;
         Quaternion originRotation;
         Vector3 origin;
         Material dark, rim, light, cyan;
@@ -211,6 +220,8 @@ namespace Semicolon.Games.Puzzle
             light = Paint(Color.white);
             cyan = Paint(PuzzleStyle.Cyan);
             var glass=new Material(Resources.Load<Shader>("PuzzleGlass"));
+            // The backing must draw before every transparent text mesh, even at an angle.
+            glass.renderQueue=(int)UnityEngine.Rendering.RenderQueue.Transparent-10;
             glass.SetColor("_BaseColor",PuzzleStyle.Glass);
             glass.SetColor("_Edge",PuzzleStyle.Edge);
             materials.Add(glass);
@@ -361,6 +372,7 @@ namespace Semicolon.Games.Puzzle
                 pc = Unity.Netcode.NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<CoopPlayer>();
                 pcEye=pc.GetComponentInChildren<Camera>();
                 if (!pcEye) return;
+                previewStep=game.Solved.Value;
                 previousLock=Cursor.lockState;
                 previousCursor=Cursor.visible;
                 pc.enabled=false;
@@ -386,7 +398,8 @@ namespace Semicolon.Games.Puzzle
             if (!game.IsSpawned) return;
             if (game.SoloTest)
             {
-                if (game.Briefing || game.Result.Value!=PuzzleResult.None)
+                if (game.Briefing || game.PracticeComplete || game.Result.Value!=PuzzleResult.None ||
+                    (Visible && previewStep!=game.Solved.Value) || (game.Running.Value && !game.Unlocked.Value))
                 {
                     if(Visible) Preview(false);
                     return;
@@ -394,8 +407,9 @@ namespace Semicolon.Games.Puzzle
                 if (Keyboard.current?.tabKey.wasPressedThisFrame==true) Preview(!Visible);
                 if (!Visible) return;
                 var mouse=Mouse.current;
-                if (mouse!=null && mouse.leftButton.wasPressedThisFrame)
-                    Aim(eye.ScreenPointToRay(mouse.position.ReadValue()),true,null);
+                aimed=false;
+                if (mouse!=null)
+                    Aim(eye.ScreenPointToRay(mouse.position.ReadValue()),mouse.leftButton.wasPressedThisFrame,null);
             }
             else
             {
@@ -435,13 +449,16 @@ namespace Semicolon.Games.Puzzle
                         held[i]=true;
                         continue;
                     }
+                    lastPointerTime=Time.unscaledTime;
                     pinching|=pressed;
                     if(!game.Briefing) Aim(ray,pressed && !held[i],rays[i]);
                     held[i]=pressed;
                 }
                 game.SetQuestHold(pinching);
+                if(game.Instructions && Time.unscaledTime-lastPointerTime>.8f)
+                    skip.text="손을 시야 안에 두고 손가락을 펴세요";
             }
-            int task=game.Running.Value?game.Mission:0;
+            int task=game.Running.Value?(game.Unlocked.Value?game.Mission:-1):0;
             if(mode!=task || seed!=game.Seed.Value)
             {
                 mode=task;
@@ -451,10 +468,12 @@ namespace Semicolon.Games.Puzzle
                 for(int i=0;i<4;i++)
                 {
                     var wheel=valves[i].transform;
+                    wheel.gameObject.SetActive(mode>=0);
+                    legends[i].gameObject.SetActive(mode>=0);
                     wheel.localRotation=Quaternion.identity;
                     foreach(Transform child in wheel)
                         child.gameObject.SetActive((child==caps[i])==(mode!=0));
-                    legends[i].text=mode==1?game.KeyLabel(i):"";
+                    legends[i].text=mode==1?game.KeyLabel(i):mode==3?(i+1).ToString():"";
                     arrows[i].gameObject.SetActive(mode==2);
                     codes[i].text="";
                 }
@@ -462,11 +481,33 @@ namespace Semicolon.Games.Puzzle
                 if(mode==0 && game.Running.Value)
                     for(int j=0;j<map.Length;j++) codes[map[j]].text=game.SectorCode(j);
             }
-            relay.text=mode==1?$"전력 복구    {game.Progress.Value} / 3":"";
+            cable.enabled=mode==3 && game.WiredMask.Value!=0;
+            if(mode==3)
+            {
+                int first=-1;
+                for(int i=0;i<4;i++)
+                {
+                    bool wired=(game.WiredMask.Value & (1<<i))!=0;
+                    codes[i].text=wired?"OK":game.Plug.Value==i?"[+]":"";
+                    if(!wired)continue;
+                    if(first<0){first=i;continue;}
+                    for(int j=0;j<=12;j++)
+                    {
+                        float u=j/12f;
+                        var p=Vector3.Lerp(valves[first].transform.localPosition,valves[i].transform.localPosition,u);
+                        cable.SetPosition(j,p+new Vector3(0,-.1f-.08f*Mathf.Sin(u*Mathf.PI),-.11f));
+                    }
+                }
+            }
+            relay.text=mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
             UpdateChart();
             Feedback();
             footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
-                (game.SoloTest?"":"   ·   조준 후 집기");
+                (game.SoloTest?"":"   ·   조준 후 핀치");
+            if(game.Running.Value && game.Unlocked.Value && game.Solved.Value>=2)
+                footer.text=mode==3?$"배선 {game.Progress.Value}/2  ·  "+(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호로 취소"):
+                    mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀  2/2 · 원을 깃발로 이동하세요":"접근  1/2 · 원을 깃발로 이동하세요";
+            if(mode==3 && !game.CanWire)footer.text="PC가 E로 차단기를 잡을 때까지 기다리세요";
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"
@@ -475,17 +516,24 @@ namespace Semicolon.Games.Puzzle
             {
                 status.characterSize=.033f*.18f;
                 status.text=game.PracticeComplete?PuzzleCopy.PracticeDone:
-                    (aimed?"[완료] ":"[ ] ")+PuzzleCopy.Aim+"    [ ] "+PuzzleCopy.Pinch;
+                    !game.Unlocked.Value?PuzzleCopy.Wait:!aimed?PuzzleCopy.Aim:game.SoloTest?"클릭하세요":PuzzleCopy.Pinch;
                 footer.characterSize=.028f*.18f;
-                footer.text=game.PracticeComplete?"":(game.Unlocked.Value?"집기":PuzzleCopy.Wait)+
-                    $"  ·  {PuzzleCopy.Skip}  PC {game.PcReady.Value:P0}  Quest {game.VrReady.Value:P0}";
+                footer.text=game.SoloTest?"":(game.PracticeComplete?"다시 엄지와 검지를 맞대고 유지하세요":"핀치 · "+PuzzleCopy.Skip)+
+                    $"  ·   PC {game.PcReady.Value:P0}  VR {game.VrReady.Value:P0}";
             }
             else
             {
                 status.characterSize=.042f*.18f;
                 footer.characterSize=.035f*.18f;
             }
-            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=11.6f?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
+            if(game.FinalSync)
+            {
+                status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
+                footer.text=game.VrReady.Value>0?"손가락을 맞댄 채 유지하세요":"손가락을 벌렸다가 PC와 동시에 핀치를 유지하세요";
+            }
+            if(!game.SoloTest && game.Running.Value && Time.unscaledTime-lastPointerTime>.8f)
+                footer.text="손을 시야 안에 두고 손가락을 펴세요";
+            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
             {
@@ -531,7 +579,7 @@ namespace Semicolon.Games.Puzzle
             PuzzleValve target=null;
             float distance=2f;
             foreach (var valve in valves)
-                if (valve.GetComponent<BoxCollider>().Raycast(ray,out var hit,distance))
+                if (valve.gameObject.activeInHierarchy && valve.GetComponent<BoxCollider>().Raycast(ray,out var hit,distance))
                 {
                     target=valve;
                     distance=hit.distance;
@@ -544,6 +592,7 @@ namespace Semicolon.Games.Puzzle
                 line.sharedMaterial=target ? light : cyan;
             }
             if(target)aimed=true;
+            if (game.Mission==3 && !game.CanWire)return;
             if (!game.Unlocked.Value || !target || !activate || !game.Running.Value || Time.unscaledTime-lastPress<.28f) return;
             selected=System.Array.IndexOf(valves,target);
             lastPress=Time.unscaledTime;
