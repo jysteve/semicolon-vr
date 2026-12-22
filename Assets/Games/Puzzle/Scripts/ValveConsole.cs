@@ -138,6 +138,7 @@ namespace Semicolon.Games.Puzzle
         float lastPress = -1;
         PuzzleHands hands;
         bool aligned, aimed;
+        float lastPointerTime;
         Quaternion originRotation;
         Vector3 origin;
         Material dark, rim, light, cyan;
@@ -435,11 +436,14 @@ namespace Semicolon.Games.Puzzle
                         held[i]=true;
                         continue;
                     }
+                    lastPointerTime=Time.unscaledTime;
                     pinching|=pressed;
                     if(!game.Briefing) Aim(ray,pressed && !held[i],rays[i]);
                     held[i]=pressed;
                 }
                 game.SetQuestHold(pinching);
+                if(game.Instructions && Time.unscaledTime-lastPointerTime>.8f)
+                    skip.text="손을 시야 안에 두고 손가락을 펴세요";
             }
             int task=game.Running.Value?(game.Unlocked.Value?game.Mission:-1):0;
             if(mode!=task || seed!=game.Seed.Value)
@@ -514,6 +518,8 @@ namespace Semicolon.Games.Puzzle
                 status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
                 footer.text=game.VrReady.Value>0?"손가락을 맞댄 채 유지하세요":"손가락을 벌렸다가 PC와 동시에 핀치를 유지하세요";
             }
+            if(!game.SoloTest && game.Running.Value && Time.unscaledTime-lastPointerTime>.8f)
+                footer.text="손을 시야 안에 두고 손가락을 펴세요";
             if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)

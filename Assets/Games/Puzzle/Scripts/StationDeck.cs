@@ -748,7 +748,7 @@ namespace Semicolon.Games.Puzzle
             if(running && !game.SoloTest)
             {
                 string state=Time.unscaledTime<feedbackUntil?partnerAction:Located?"VR · 입력 대기":"VR · PC 안내 대기";
-                if(Located && mode==3)state=!game.BreakerHeld.Value?"차단기 조작 대기":game.Plug.Value<0?"차단기 유지 · VR 연결 대기":$"VR · {game.Plug.Value+1}번 선택";
+                if(Located && mode==3 && !(Time.unscaledTime<feedbackUntil && partnerAction=="VR · 입력 오류"))state=!game.BreakerHeld.Value?"차단기 조작 대기":game.Plug.Value<0?"차단기 유지 · VR 연결 대기":$"VR · {game.Plug.Value+1}번 선택";
                 PuzzleStyle.Card(new(16,22,240,46),Dark);
                 Label(new(20,26,232,38),state,17,Cyan);
             }
