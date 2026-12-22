@@ -103,7 +103,18 @@ namespace Semicolon.Games.Puzzle
         public readonly NetworkVariable<int> RemainingSeconds=new();
         public int Stars=>Result.Value==PuzzleResult.Won?Mathf.Clamp(3-Mistakes.Value,1,3):0;
         public float TimeLeft => Mathf.Max(0f, (float)(RoundEndTime.Value - NetworkManager.ServerTime.Time));
-        public string SectorCode(int sector) => sector >= 0 && sector < sectorCodes.Length ? sectorCodes[Shuffle(Seed.Value ^ 9321,sectorCodes.Length)[sector]] : "-";
+        int codeSeed;
+        int[] codeOrder;
+        public string SectorCode(int sector)
+        {
+            if(sector<0 || sector>=sectorCodes.Length)return "-";
+            if(codeOrder==null || codeSeed!=Seed.Value)
+            {
+                codeSeed=Seed.Value;
+                codeOrder=Shuffle(codeSeed ^ 9321,sectorCodes.Length);
+            }
+            return sectorCodes[codeOrder[sector]];
+        }
         public ValveDefinition Valve(int index) => valves[index];
 
         // VR 콘솔의 안내판용: 같은 Seed에서 모든 기기가 같은 짝짓기를 계산한다.

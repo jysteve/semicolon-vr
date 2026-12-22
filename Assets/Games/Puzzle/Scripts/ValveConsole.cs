@@ -441,7 +441,7 @@ namespace Semicolon.Games.Puzzle
                 }
                 game.SetQuestHold(pinching);
             }
-            int task=game.Running.Value?game.Mission:0;
+            int task=game.Running.Value?(game.Unlocked.Value?game.Mission:-1):0;
             if(mode!=task || seed!=game.Seed.Value)
             {
                 mode=task;
@@ -451,6 +451,8 @@ namespace Semicolon.Games.Puzzle
                 for(int i=0;i<4;i++)
                 {
                     var wheel=valves[i].transform;
+                    wheel.gameObject.SetActive(mode>=0);
+                    legends[i].gameObject.SetActive(mode>=0);
                     wheel.localRotation=Quaternion.identity;
                     foreach(Transform child in wheel)
                         child.gameObject.SetActive((child==caps[i])==(mode!=0));
@@ -480,13 +482,13 @@ namespace Semicolon.Games.Puzzle
                     }
                 }
             }
-            relay.text=mode==3?$"배선 연결    {game.Progress.Value} / 2":mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
+            relay.text=mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
             UpdateChart();
             Feedback();
             footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
                 (game.SoloTest?"":"   ·   조준 후 집기");
             if(game.Running.Value && game.Unlocked.Value && game.Solved.Value>=2)
-                footer.text=mode==3?(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호를 누르면 취소됩니다"):
+                footer.text=mode==3?$"배선 {game.Progress.Value}/2  ·  "+(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호로 취소"):
                     mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀 항로  2/2":"접근 항로  1/2";
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
@@ -546,7 +548,7 @@ namespace Semicolon.Games.Puzzle
             PuzzleValve target=null;
             float distance=2f;
             foreach (var valve in valves)
-                if (valve.GetComponent<BoxCollider>().Raycast(ray,out var hit,distance))
+                if (valve.gameObject.activeInHierarchy && valve.GetComponent<BoxCollider>().Raycast(ray,out var hit,distance))
                 {
                     target=valve;
                     distance=hit.distance;

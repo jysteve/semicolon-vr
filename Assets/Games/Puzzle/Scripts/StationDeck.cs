@@ -545,13 +545,24 @@ namespace Semicolon.Games.Puzzle
                 GUI.matrix=old;
                 return;
             }
-            if(Door.Prompt!=null) {
+            if(!game.Practice.Value && Door.Prompt!=null) {
                 PuzzleStyle.Card(new(mid-123,h*.62f,246,40),Dark);
                 Label(new(mid-123,h*.62f,246,40),Door.Prompt,17,Cyan);
             }
             if(Flash>0)
                 GUI.matrix*=Matrix4x4.Translate(new Vector3(Flash*4*MissionFinale.Turbulence(Time.unscaledTime,21).x,Flash*3*MissionFinale.Turbulence(Time.unscaledTime,21).y,0));
             Map(w,h);
+            if(game.Practice.Value)
+            {
+                PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
+                Label(new(mid-300,h-176,600,33),PuzzleCopy.Practice,21,PuzzleStyle.Focus);
+                string instruction=Located && AlertSector>=0?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 Quest 팀원에게 알려 주세요"):
+                    !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":LookHint;
+                Label(new(mid-300,h-132,600,45),instruction,23,PuzzleStyle.Cream);
+                Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   집기 {game.VrReady.Value:P0}",17,Cyan);
+                GUI.matrix=old;
+                return;
+            }
             bool running=AlertSector>=0;
             int seconds=Mathf.CeilToInt(game.TimeLeft);
             bool lost=game.Result.Value==PuzzleResult.Lost;
@@ -570,17 +581,6 @@ namespace Semicolon.Games.Puzzle
             bool urgentTimer=running && !game.Practice.Value && seconds<=15;
             int timerSize=urgentTimer?30+Mathf.RoundToInt(2*Mathf.Sin(Time.unscaledTime*7)):30;
             Label(new(mid+144,48,132,38),running && !game.Practice.Value?$"{seconds/60:00}:{seconds%60:00}":"--:--",timerSize,urgentTimer?Red:PuzzleStyle.Cream);
-            if(game.Practice.Value)
-            {
-                PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
-                Label(new(mid-300,h-176,600,33),PuzzleCopy.Practice,21,PuzzleStyle.Focus);
-                string instruction=Located?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 Quest 팀원에게 알려 주세요"):
-                    !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":LookHint;
-                Label(new(mid-300,h-132,600,45),instruction,23,PuzzleStyle.Cream);
-                Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   집기 {game.VrReady.Value:P0}",17,Cyan);
-                GUI.matrix=old;
-                return;
-            }
             PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);
             Label(new(mid-306,h-85,306,28),$"REPAIRED   {game.Solved.Value} / {game.Target}",17,Cyan);
             Label(new(mid,h-85,306,28),$"ERRORS   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);
