@@ -42,6 +42,11 @@ namespace Semicolon.Games.Puzzle
         public readonly NetworkVariable<double> PracticeEnd=new();
         public bool PracticeComplete=>PracticeEnd.Value>0;
         bool enterReleased, gripReleased;
+        [Header("PC 달리기")]
+        [Min(1)] public float sprintMultiplier=1.6f;
+        [Min(.01f)] public float sprintAcceleration=.32f;
+        [Min(.01f)] public float sprintDeceleration=.24f;
+        public bool cameraBob=true;
         public const float IntroDuration=7.5f;
         public readonly NetworkVariable<double> IntroUntil = new();
         public bool Briefing => IntroUntil.Value>0;

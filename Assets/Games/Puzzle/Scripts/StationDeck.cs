@@ -113,6 +113,33 @@ namespace Semicolon.Games.Puzzle
             gas.gameObject.SetActive(false);
         }
 
+        CharacterController runner;
+        Vector3 lastStep;
+        float sprint, normalFov, stepPhase;
+        float RunPC(bool preview)
+        {
+            if(!runner || !view)return 0;
+            Vector3 stride=runner.transform.position-lastStep;
+            stride.y=0;
+            var kb=Keyboard.current;
+            float dt=Time.deltaTime;
+            bool active=game.Running.Value && !game.PracticeComplete && !preview &&
+                runner.enabled && runner.isGrounded && dt>0 && kb!=null;
+            bool moving=active && (kb.wKey.isPressed || kb.sKey.isPressed || kb.aKey.isPressed || kb.dKey.isPressed)
+                && stride.sqrMagnitude>.0000001f && stride.magnitude<=dt*8;
+            bool fast=moving && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
+            float duration=fast?game.sprintAcceleration:game.sprintDeceleration;
+            sprint=active?Mathf.MoveTowards(sprint,fast?1:0,dt/Mathf.Max(.01f,duration)):0;
+            // Reuse the horizontal step that Core already resolved against the deck.
+            if(moving && sprint>0)runner.Move(stride*(Mathf.Max(1,game.sprintMultiplier)-1)*sprint);
+            float distance=Vector3.ProjectOnPlane(runner.transform.position-lastStep,Vector3.up).magnitude;
+            lastStep=runner.transform.position;
+            view.fieldOfView=normalFov+7*sprint;
+            if(!moving || !game.cameraBob)return 0;
+            stepPhase+=distance*3.4f;
+            return Mathf.Sin(stepPhase)*.011f*Mathf.Clamp01(distance/(dt*6.4f));
+        }
+
         int roundSeed;
         bool inBriefing;
         void LateUpdate()
@@ -125,6 +152,8 @@ namespace Semicolon.Games.Puzzle
                 view = pc.GetComponentInChildren<Camera>();
                 if (!view) return;
                 rest=view.transform.localPosition;
+                normalFov=view.fieldOfView;
+                runner=pc.GetComponent<CharacterController>();
                 var motor = pc.GetComponent<CharacterController>();
                 motor.enabled = false;
                 pc.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -143,6 +172,8 @@ namespace Semicolon.Games.Puzzle
                 controller.enabled=false;
                 controller.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
                 controller.enabled=true;
+                sprint=stepPhase=0;
+                lastStep=controller.transform.position;
                 view.transform.localRotation=Quaternion.identity;
                 Located=false;
                 if(game.Running.Value)
@@ -185,7 +216,7 @@ namespace Semicolon.Games.Puzzle
             SoundCue();
             float left=Flash;
             float phase=(ShockDuration-left*ShockDuration)*42;
-            view.transform.localPosition=rest+left*left*new Vector3(.066f*Mathf.Sin(phase),.046f*Mathf.Sin(phase*1.37f),.028f*Mathf.Sin(phase*.73f));
+            view.transform.localPosition=rest+Vector3.up*RunPC(preview)+left*left*new Vector3(.066f*Mathf.Sin(phase),.046f*Mathf.Sin(phase*1.37f),.028f*Mathf.Sin(phase*.73f));
             if(next<0)
             {
                 view.transform.localPosition+=finale.Impact;
@@ -207,7 +238,7 @@ namespace Semicolon.Games.Puzzle
             hull.Power(age<.3f ? .22f : .72f);
             Located |= Mathf.Abs(Offset)<=2.65f;
             if(Located && !game.Unlocked.Value) game.UnlockAt(next);
-            bool urgent=!game.Practice.Value && game.TimeLeft<=10;
+            bool urgent=!game.Practice.Value && game.TimeLeft<=15;
             if(!game.Practice.Value && Time.time>=nextTone)
             {
                 alarm.pitch=urgent?1.25f:1;
@@ -227,7 +258,7 @@ namespace Semicolon.Games.Puzzle
 
         void OnDestroy()
         {
-            if(view) view.transform.localPosition=rest;
+            if(view){view.transform.localPosition=rest;view.fieldOfView=normalFov;}
             if (restoreSession && session) session.enabled=true;
             if(paused) paused.enabled=true;
             if(hull) Destroy(hull.gameObject);
@@ -435,7 +466,7 @@ namespace Semicolon.Games.Puzzle
             int seconds=Mathf.CeilToInt(game.TimeLeft);
             bool lost=game.Result.Value==PuzzleResult.Lost;
             Color accent=running?PuzzleStyle.Focus:Cyan;
-            if(running && !game.Practice.Value)Warning(w,h,Mathf.Max(Flash,seconds<=10?.92f:.28f));
+            if(running && !game.Practice.Value)Warning(w,h,Mathf.Max(Flash,seconds<=15?.92f:.28f));
             PuzzleStyle.Card(new(mid-278,22,556,72),Dark);
 
             int mode=game.Mission;
@@ -446,7 +477,9 @@ namespace Semicolon.Games.Puzzle
                 lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
             Label(new(mid-146,28,292,58),status,Located?36:27,accent);
             Label(new(mid+149,27,122,23),"TIME LEFT",18,Cyan);
-            Label(new(mid+149,48,122,38),running && !game.Practice.Value?$"{seconds/60:00}:{seconds%60:00}":"--:--",30,running&&seconds<=10?Red:PuzzleStyle.Cream);
+            bool urgentTimer=running && !game.Practice.Value && seconds<=15;
+            int timerSize=urgentTimer?30+Mathf.RoundToInt(2*Mathf.Sin(Time.unscaledTime*7)):30;
+            Label(new(mid+144,48,132,38),running && !game.Practice.Value?$"{seconds/60:00}:{seconds%60:00}":"--:--",timerSize,urgentTimer?Red:PuzzleStyle.Cream);
             if(game.Practice.Value)
             {
                 PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
