@@ -11,7 +11,7 @@ Shader "Puzzle/OrbitView"
    #pragma vertex vert
    #pragma fragment frag
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-   float _Ending, _Travel, _Warp;
+   float _Ending, _Travel, _Warp, _Stress;
    float _Approach;
    struct V {float4 pos:SV_POSITION; float3 world:TEXCOORD0;};
    V vert(float3 p:POSITION)
@@ -199,6 +199,42 @@ Shader "Puzzle/OrbitView"
       sky=ground*(.04+light)+float3(.012,.084,.39)*rim+float3(.21,.62,1)*pow(rim,3);
       sky+=float3(1,.45,.09)*shore*step(.86,noise(n*430))*saturate(-daylight*3)*(1-cover);
      }
+    }
+    // Side pane at hull-local x = 2.53, with the same pitch as the window frames.
+    if(_Stress>0 && abs(r.x)>.08)
+    {
+      float pane=(sign(r.x)*3.1625-_WorldSpaceCameraPos.x)/r.x;
+      float3 hit=_WorldSpaceCameraPos+r*pane;
+      float2 glass=float2(frac(hit.z*.5)*2-1,hit.y-.65);
+      if(hit.z>0 && hit.z<48 && abs(glass.y)<.46 && abs(glass.x)<.91)
+      {
+        float seed=hash(float3(floor(hit.z*.5),sign(r.x),9));
+        float grain=noise(hit*29);
+        float border=min(.91-abs(glass.x),.46-abs(glass.y));
+        float frost=1-smoothstep(.01,.05+.21*_Stress,border+.09*(grain-.5));
+        sky=lerp(sky,float3(.51,.71,.84),frost*_Stress*(.22+.48*grain));
+        float2 p=glass-float2(seed>.5?.82:-.82,.31-seed*.54);
+        float radius=length(p);
+        float ray=abs(sin(atan2(p.y,p.x)+seed*19+.09*sin(radius*64)));
+        float fissure=min(ray,abs(sin(atan2(p.y,p.x)*3+seed*19+.17*sin(radius*53))));
+        sky+=float3(.48,.78,.92)*(1-smoothstep(.001,.008,fissure*radius))*
+             (1-smoothstep(.06,.17+.29*_Stress,radius))*(.26+.34*_Stress);
+      }
+      float3 debris=origin+r*((sign(r.x)*15-origin.x)/r.x);
+      float2 cellID=floor(debris.yz/7);
+      float rock=hash(float3(cellID,sign(r.x)));
+      float2 q=frac(debris.yz/7)-.5;
+      q.y+=.24*(rock-.5);
+      q.x*=1.45;
+      if(rock>.48 && dot(q,q)<.025)
+      {
+        float relief=noise(float3(q*25,rock*17));
+        float radius=.055+.07*rock+.036*(relief-.5);
+        float limb=length(q)/radius;
+        float light=saturate(.25+dot(q,float2(.8,-.45))/radius);
+        float3 stone=float3(.39,.36,.34)*(.12+light)*(.35+relief);
+        sky=lerp(sky,stone,1-smoothstep(.96,1,limb));
+      }
     }
     return half4(sky,1);
    }

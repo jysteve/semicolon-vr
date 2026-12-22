@@ -143,6 +143,54 @@ namespace Semicolon.Games.Puzzle
         CharacterController runner;
         Vector3 lastStep;
         float sprint, normalFov, stepPhase, previousMinMove;
+        AudioSource breath, heart;
+        AudioClip breathing, heartbeat;
+
+        void BuildVitals()
+        {
+            const int rate=24000;
+            var air=new float[rate*3];
+            var beat=new float[rate];
+            var noise=new System.Random(1107);
+            float low=0, high=0;
+            for(int i=0;i<air.Length;i++)
+            {
+                float t=i/(float)rate;
+                float n=(float)noise.NextDouble()*2-1;
+                low+=.075f*(n-low);
+                high+=(t<1.15f?.38f:.24f)*(n-high);
+                float phase=t<1.15f?t/1.15f:Mathf.Clamp01((t-1.25f)/1.65f);
+                float envelope=Mathf.Sin(phase*Mathf.PI);
+                air[i]=(high-low)*envelope*envelope*(t<1.15f?.86f:1.12f);
+                if(i>=rate)continue;
+                float u=t<.19f?t:t-.19f;
+                beat[i]=Mathf.Sin(u*(t<.19f?430:550))*Mathf.Exp(-24*u)*
+                    Mathf.Clamp01(u*160)*(t<.19f?1:.64f);
+            }
+            breathing=AudioClip.Create("Cabin breathing",air.Length,1,rate,false);
+            breathing.SetData(air,0);
+            heartbeat=AudioClip.Create("Cabin pulse",beat.Length,1,rate,false);
+            heartbeat.SetData(beat,0);
+            breath=gameObject.AddComponent<AudioSource>();
+            heart=gameObject.AddComponent<AudioSource>();
+            breath.clip=breathing;
+            heart.clip=heartbeat;
+            breath.loop=heart.loop=true;
+        }
+
+        void Vitals()
+        {
+            bool mission=game.Running.Value && !game.Practice.Value;
+            float pressure=mission?Mathf.InverseLerp(60,0,game.TimeLeft):0;
+            hull.WindowDamage(mission?.23f+.77f*pressure:0);
+            breath.pitch=1+pressure*.64f;
+            heart.pitch=1.12f+pressure*.94f;
+            breath.volume=.24f*pressure;
+            heart.volume=.21f*pressure*pressure;
+            if(pressure>0 && !heart.isPlaying){heart.Play();breath.Play();}
+            if(pressure==0 && heart.isPlaying){heart.Stop();breath.Stop();}
+        }
+
         AudioSource boots;
         AudioClip footfall;
         Vector3 gait;
@@ -228,6 +276,7 @@ namespace Semicolon.Games.Puzzle
                 rest=view.transform.localPosition;
                 normalFov=view.fieldOfView;
                 BootSound();
+                BuildVitals();
                 runner=pc.GetComponent<CharacterController>();
                 // Very small vertical steps must still report contact on high-refresh PCs.
                 previousMinMove=runner.minMoveDistance;
@@ -274,6 +323,7 @@ namespace Semicolon.Games.Puzzle
             bool preview=game.TryGetComponent<ValveConsole>(out var soloBoard) && soloBoard.Visible;
             Door.Tick(view.transform.position,!preview && !freeze && game.Result.Value==PuzzleResult.None);
             finale.Tick(game.Result.Value,view);
+            Vitals();
             hull.Cruise(game.Running.Value,game.Result.Value==PuzzleResult.None);
             int next=game.Running.Value && !freeze?game.CurrentLeakSector.Value:-1;
             if(next!=AlertSector)
@@ -350,6 +400,10 @@ namespace Semicolon.Games.Puzzle
             if(vapor) Destroy(vapor);
             if(beep) Destroy(beep);
             if(hiss) Destroy(hiss);
+            if(breath)Destroy(breath);
+            if(heart)Destroy(heart);
+            if(breathing)Destroy(breathing);
+            if(heartbeat)Destroy(heartbeat);
             if(boots)Destroy(boots);
             if(footfall)Destroy(footfall);
         }

@@ -453,6 +453,7 @@ namespace Semicolon.Games.Puzzle
             metal.SetFloat("_Travel",travel);
             orbit.SetFloat("_Travel",travel);
         }
+        public void WindowDamage(float stress)=>orbit.SetFloat("_Stress",stress);
         public void Power(float value)=>metal.SetFloat("_Power",value);
         public void Signal(int sector,float pulse)
         {
