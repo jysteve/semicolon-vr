@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using Unity.Netcode;
 using UnityEngine;
 using UnityEngine.InputSystem;
+using UnityEngine.SceneManagement;
 using Semicolon.Core;
 
 namespace Semicolon.Games.Puzzle
@@ -170,7 +172,29 @@ namespace Semicolon.Games.Puzzle
             {
                 if (IsHost && !GetComponent<StationDeck>()) gameObject.AddComponent<StationDeck>();
                 if (IsClient && (!IsHost || Solo) && !GetComponent<ValveConsole>()) gameObject.AddComponent<ValveConsole>();
+                if (IsHost && !Solo) NetworkManager.SceneManager.OnLoadEventCompleted += OnStationLoaded;
             }
+        }
+
+        public override void OnNetworkDespawn()
+        {
+            if (IsHost && !Solo && NetworkManager.SceneManager != null)
+                NetworkManager.SceneManager.OnLoadEventCompleted -= OnStationLoaded;
+        }
+
+        void OnStationLoaded(string sceneName, LoadSceneMode mode, List<ulong> completed, List<ulong> timedOut)
+        {
+            if (sceneName == gameObject.scene.name && NetworkManager.ConnectedClientsIds.Count == 2 &&
+                completed.Count == 2 && timedOut.Count == 0 && !Running.Value && !Briefing)
+                BeginBriefing();
+        }
+
+        void BeginBriefing()
+        {
+            Result.Value=PuzzleResult.None;
+            remoteUntil=0;
+            PcReady.Value=VrReady.Value=0;
+            IntroUntil.Value=NetworkManager.ServerTime.Time+IntroDuration;
         }
 
         // ---------- 서버: 라운드 시작과 종료 ----------
@@ -365,10 +389,7 @@ namespace Semicolon.Games.Puzzle
             if (kb.rKey.wasPressedThisFrame && !Running.Value && !Briefing &&
                 (Solo || NetworkManager.ConnectedClientsIds.Count==2))
             {
-                Result.Value=PuzzleResult.None;
-                remoteUntil=0;
-                PcReady.Value=VrReady.Value=0;
-                IntroUntil.Value=NetworkManager.ServerTime.Time+IntroDuration;
+                BeginBriefing();
             }
             if (!allowHostDebugInput || valves == null) return;
             for (int i = 0; i < valves.Length && i < 9; i++)

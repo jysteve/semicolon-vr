@@ -18,19 +18,20 @@ namespace Semicolon.Core
         private Camera questCamera;
         private TextMesh addressLabel, statusLabel, inputLabel;
         private string address = "";
-        private GameObject panel, mapPanel, gamePanel, testPanel, menuButtonPanel, currentPanel;
+        private GameObject panel, mapPanel, gamePanel, testPanel, puzzlePanel, currentPanel;
         private TextMesh mapStatusLabel, gameStatusLabel;
-        private bool connectionPanelPlaced, gameMenuOpen;
+        private bool gameMenuOpen;
+        public static QuestConnectionPanel Instance { get; private set; }
+        public Camera ViewCamera => questCamera;
+        public bool IsGameMenuOpen => gameMenuOpen;
+        public bool IsHeadTracked => headTrackedLastFrame || (Application.isEditor && previewInEditor);
         private readonly List<XRInputSubsystem> inputSubsystems = new();
         private readonly List<XRDisplaySubsystem> displaySubsystems = new();
+        private readonly List<UnityEngine.XR.InputDevice> leftControllers = new();
         private XRInputSubsystem inputSubsystem;
         private XRDisplaySubsystem displaySubsystem;
         private bool headTrackedLastFrame, headsetWasAbsent;
-        private float nextConnectionPanelPlacement, lastPoseUpdate;
-        private Vector3 previousHeadPosition;
-        private Quaternion previousHeadRotation;
-        private float rightSystemPinchStart = -1f;
-        private bool rightSystemPinchRecentered;
+        private float lastPoseUpdate;
         private bool previousMenuPressed;
         private float previewYaw, previewPitch;
         private Material panelMaterial;
@@ -52,6 +53,9 @@ namespace Semicolon.Core
         private void Awake()
         {
             if (Application.platform != RuntimePlatform.Android && !previewInEditor) { enabled = false; return; }
+            // Bootstrap can be loaded again while its original network manager persists.
+            if (Instance != null && Instance != this) { enabled = false; return; }
+            Instance = this;
             if (session == null) session = GetComponent<SessionController>();
             var rig = new GameObject("QuestCameraRig");
             rig.transform.SetParent(transform, false);
@@ -70,17 +74,19 @@ namespace Semicolon.Core
             panelMaterial = new Material(baseMaterial);
             BuildPanel();
             BuildMapPanels();
-            BuildMenuButton();
             leftPointer = CreatePointer(XRNode.LeftHand, "Left");
             rightPointer = CreatePointer(XRNode.RightHand, "Right");
             leftHandPointer = CreatePointer(XRNode.LeftHand, "Left Hand");
             rightHandPointer = CreatePointer(XRNode.RightHand, "Right Hand");
+            SceneManager.sceneLoaded += OnSceneLoaded;
+            Application.onBeforeRender += UpdateHeadPoseBeforeRender;
+            QuestHandInput.Refresh();
         }
 
         private void BuildPanel()
         {
             panel = new GameObject("QuestConnectionPanel");
-            panel.transform.SetParent(transform, false);
+            AttachToView(panel);
             currentPanel = panel;
             var background = GameObject.CreatePrimitive(PrimitiveType.Cube);
             background.name = "Background";
@@ -102,20 +108,21 @@ namespace Semicolon.Core
         private void BuildMapPanels()
         {
             mapPanel = new GameObject("QuestMapSelectionPanel");
-            mapPanel.transform.SetParent(transform, false);
+            AttachToView(mapPanel);
             currentPanel = mapPanel;
             var background = GameObject.CreatePrimitive(PrimitiveType.Cube);
             background.transform.SetParent(mapPanel.transform, false);
-            background.transform.localScale = new Vector3(1.3f, .85f, .025f);
+            background.transform.localScale = new Vector3(1.3f, 1.05f, .025f);
             SetColor(background, new Color(.08f, .12f, .2f));
-            Label("CHOOSE MAP", new Vector3(0f, .31f, -.03f), .06f);
-            mapStatusLabel = Label("Connected to PC host", new Vector3(0f, .20f, -.03f), .04f);
-            Key("JUMP MAP", new Vector3(0f, .05f, -.035f), .75f);
-            Key("TEST ROOM", new Vector3(0f, -.13f, -.035f), .75f);
-            Key("STOP", new Vector3(0f, -.30f, -.035f), .50f);
+            Label("CHOOSE MAP", new Vector3(0f, .41f, -.03f), .06f);
+            mapStatusLabel = Label("Connected to PC host", new Vector3(0f, .29f, -.03f), .04f);
+            Key("JUMP MAP", new Vector3(0f, .13f, -.035f), .75f);
+            Key("PUZZLE", new Vector3(0f, -.04f, -.035f), .75f);
+            Key("TEST ROOM", new Vector3(0f, -.21f, -.035f), .75f);
+            Key("STOP", new Vector3(0f, -.40f, -.035f), .50f);
 
             gamePanel = new GameObject("QuestGamePanel");
-            gamePanel.transform.SetParent(transform, false);
+            AttachToView(gamePanel);
             currentPanel = gamePanel;
             background = GameObject.CreatePrimitive(PrimitiveType.Cube);
             background.transform.SetParent(gamePanel.transform, false);
@@ -129,7 +136,7 @@ namespace Semicolon.Core
             background.transform.localScale = new Vector3(1.3f, 1.05f, .025f);
 
             testPanel = new GameObject("QuestTestRoomPanel");
-            testPanel.transform.SetParent(transform, false);
+            AttachToView(testPanel);
             currentPanel = testPanel;
             background = GameObject.CreatePrimitive(PrimitiveType.Cube);
             background.transform.SetParent(testPanel.transform, false);
@@ -141,34 +148,26 @@ namespace Semicolon.Core
             Key("MAP SELECT", new Vector3(0f, -.30f, -.035f), .7f);
             Key("RESUME", new Vector3(0f, -.45f, -.035f), .7f);
             background.transform.localScale = new Vector3(1.3f, 1.05f, .025f);
+            puzzlePanel = new GameObject("QuestPuzzlePanel");
+            AttachToView(puzzlePanel);
+            currentPanel = puzzlePanel;
+            background = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            background.transform.SetParent(puzzlePanel.transform, false);
+            background.transform.localScale = new Vector3(1.3f, .85f, .025f);
+            SetColor(background, new Color(.08f, .12f, .2f));
+            Label("PUZZLE", new Vector3(0f, .30f, -.03f), .06f);
+            Key("RESTART", new Vector3(0f, .10f, -.035f), .7f);
+            Key("MAP SELECT", new Vector3(0f, -.08f, -.035f), .7f);
+            Key("RESUME", new Vector3(0f, -.26f, -.035f), .7f);
             currentPanel = panel;
         }
 
-        private void BuildMenuButton()
+        private void AttachToView(GameObject view)
         {
-            menuButtonPanel = new GameObject("QuestMenuButtonPanel");
-            menuButtonPanel.transform.SetParent(transform, false);
-            currentPanel = menuButtonPanel;
-            Key("MENU", Vector3.zero, .35f);
-            currentPanel = panel;
-        }
-
-        private void PlacePanels(bool headTracked)
-        {
-            var head = questCamera.transform;
-            Quaternion rotation = head.rotation;
-            // The IP keypad stays at its first world position; the other panels follow the view.
-            if (!connectionPanelPlaced && headTracked && Time.realtimeSinceStartup >= nextConnectionPanelPlacement)
-            {
-                panel.transform.SetPositionAndRotation(head.position + head.forward * 1.35f, rotation);
-                connectionPanelPlaced = true;
-            }
-            Vector3 menuPosition = head.position + head.forward * 1.35f;
-            mapPanel.transform.SetPositionAndRotation(menuPosition, rotation);
-            gamePanel.transform.SetPositionAndRotation(menuPosition, rotation);
-            testPanel.transform.SetPositionAndRotation(menuPosition, rotation);
-            menuButtonPanel.transform.SetPositionAndRotation(
-                head.position + head.forward * 1.2f + head.up * -.28f, rotation);
+            view.transform.SetParent(questCamera.transform, false);
+            view.transform.localPosition = new Vector3(0f, 0f, 1.35f);
+            view.transform.localRotation = Quaternion.identity;
+            view.SetActive(false);
         }
 
         private TextMesh Label(string value, Vector3 position, float size)
@@ -324,39 +323,44 @@ namespace Semicolon.Core
 
         private void OnDestroy()
         {
+            if (Instance != this) return;
+            Instance = null;
+            SceneManager.sceneLoaded -= OnSceneLoaded;
+            Application.onBeforeRender -= UpdateHeadPoseBeforeRender;
             if (inputSubsystem != null) inputSubsystem.trackingOriginUpdated -= OnTrackingOriginUpdated;
             if (displaySubsystem != null) displaySubsystem.displayFocusChanged -= OnDisplayFocusChanged;
             if (panel != null) Destroy(panel);
             if (mapPanel != null) Destroy(mapPanel);
             if (gamePanel != null) Destroy(gamePanel);
             if (testPanel != null) Destroy(testPanel);
-            if (menuButtonPanel != null) Destroy(menuButtonPanel);
+            if (puzzlePanel != null) Destroy(puzzlePanel);
             if (panelMaterial != null) Destroy(panelMaterial);
         }
 
         private void OnApplicationPause(bool paused)
         {
-            if (!paused) RequestRecenter();
+            if (Instance == this && !paused) RefreshTracking();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (focused) RequestRecenter();
+            if (Instance == this && focused) RefreshTracking();
         }
 
-        private void RequestRecenter()
+        private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            QuestHandInput.Refresh();
-            connectionPanelPlaced = false;
-            // Wait until the runtime has delivered the current tracked head pose.
-            nextConnectionPanelPlacement = Time.realtimeSinceStartup + .35f;
+            gameMenuOpen = false;
+            GameMessage = null;
+            RefreshTracking();
         }
 
-        private void OnTrackingOriginUpdated(XRInputSubsystem subsystem) => RequestRecenter();
+        private void RefreshTracking() => QuestHandInput.Refresh();
+
+        private void OnTrackingOriginUpdated(XRInputSubsystem subsystem) => RefreshTracking();
 
         private void OnDisplayFocusChanged(bool focused)
         {
-            if (focused) RequestRecenter();
+            if (focused) RefreshTracking();
         }
 
         private void WatchTrackingLifecycle()
@@ -378,7 +382,7 @@ namespace Semicolon.Core
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
             if (head.TryGetFeatureValue(CommonUsages.userPresence, out bool present))
             {
-                if (present && headsetWasAbsent) RequestRecenter();
+                if (present && headsetWasAbsent) RefreshTracking();
                 headsetWasAbsent = !present;
             }
         }
@@ -386,92 +390,80 @@ namespace Semicolon.Core
         private void WatchHeadPose(bool tracked)
         {
             float now = Time.realtimeSinceStartup;
-            var head = questCamera.transform;
-            if (tracked && (!headTrackedLastFrame || now - lastPoseUpdate > .75f ||
-                Vector3.Distance(previousHeadPosition, head.localPosition) > .65f ||
-                Quaternion.Angle(previousHeadRotation, head.localRotation) > 65f))
-                RequestRecenter();
+            if (tracked && (!headTrackedLastFrame || now - lastPoseUpdate > .75f)) RefreshTracking();
             if (tracked)
             {
-                previousHeadPosition = head.localPosition;
-                previousHeadRotation = head.localRotation;
                 lastPoseUpdate = now;
             }
             headTrackedLastFrame = tracked;
         }
 
-        private void WatchRightSystemPinch()
+        private bool ReadHeadPose()
         {
-            var hand = MetaAimHand.right;
-            bool held = hand != null && hand.added && hand.isTracked.isPressed &&
-                (((MetaAimFlags)hand.aimFlags.ReadValue() & MetaAimFlags.SystemGesture) != 0) &&
-                hand.indexPressed.isPressed;
-            if (!held)
+            bool positionTracked = false, rotationTracked = false;
+            InputTracking.GetNodeStates(nodeStates);
+            foreach (var state in nodeStates)
             {
-                rightSystemPinchStart = -1f;
-                rightSystemPinchRecentered = false;
-                return;
+                if (state.nodeType != XRNode.Head) continue;
+                if (state.TryGetPosition(out var position))
+                { questCamera.transform.localPosition = position; positionTracked = true; }
+                if (state.TryGetRotation(out var rotation))
+                { questCamera.transform.localRotation = rotation; rotationTracked = true; }
             }
-            if (rightSystemPinchStart < 0f) rightSystemPinchStart = Time.realtimeSinceStartup;
-            if (!rightSystemPinchRecentered && Time.realtimeSinceStartup - rightSystemPinchStart >= .75f)
+            var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
+            if (!positionTracked && head.TryGetFeatureValue(CommonUsages.devicePosition, out var headPosition))
+            { questCamera.transform.localPosition = headPosition; positionTracked = true; }
+            if (!rotationTracked && head.TryGetFeatureValue(CommonUsages.deviceRotation, out var headRotation))
+            { questCamera.transform.localRotation = headRotation; rotationTracked = true; }
+            return positionTracked && rotationTracked && !headsetWasAbsent;
+        }
+
+        private void UpdateHeadPoseBeforeRender()
+        {
+            if (!(Application.isEditor && previewInEditor) && questCamera != null) ReadHeadPose();
+        }
+
+        private bool LeftControllerMenuPressed()
+        {
+            InputDevices.GetDevicesAtXRNode(XRNode.LeftHand, leftControllers);
+            foreach (var controller in leftControllers)
             {
-                rightSystemPinchRecentered = true;
-                RequestRecenter();
+                if (!controller.isValid ||
+                    (controller.characteristics & InputDeviceCharacteristics.HandTracking) != 0 ||
+                    (controller.characteristics & InputDeviceCharacteristics.Controller) == 0) continue;
+                if (controller.TryGetFeatureValue(CommonUsages.menuButton, out bool pressed) && pressed) return true;
             }
+            foreach (var device in InputSystem.devices)
+            {
+                if (device is not UnityEngine.XR.OpenXR.Features.Interactions.OculusTouchControllerProfile.OculusTouchController touch)
+                    continue;
+                foreach (var usage in touch.usages)
+                    if (usage == UnityEngine.InputSystem.CommonUsages.LeftHand && touch.menu.isPressed) return true;
+            }
+            return false;
         }
 
         private void Update()
         {
-            bool headTracked = true;
             if (Application.isEditor && previewInEditor) UpdatePreviewPose();
             else
             {
                 WatchTrackingLifecycle();
-                bool headPositionTracked = false, headRotationTracked = false;
-                InputTracking.GetNodeStates(nodeStates);
-                foreach (var state in nodeStates)
-                    if (state.nodeType == XRNode.Head)
-                    {
-                        bool hasPosition = state.TryGetPosition(out var position);
-                        bool hasRotation = state.TryGetRotation(out var rotation);
-                        if (hasPosition) { questCamera.transform.localPosition = position; headPositionTracked = true; }
-                        if (hasRotation) { questCamera.transform.localRotation = rotation; headRotationTracked = true; }
-                    }
-                if (!headPositionTracked || !headRotationTracked)
-                {
-                    var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-                    if (head.isValid && !headPositionTracked &&
-                        head.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 position))
-                    { questCamera.transform.localPosition = position; headPositionTracked = true; }
-                    if (head.isValid && !headRotationTracked &&
-                        head.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion rotation))
-                    { questCamera.transform.localRotation = rotation; headRotationTracked = true; }
-                }
-                headTracked = headPositionTracked && headRotationTracked && !headsetWasAbsent;
-                WatchHeadPose(headTracked);
-                WatchRightSystemPinch();
+                WatchHeadPose(ReadHeadPose());
             }
-            PlacePanels(headTracked);
             bool connected = Unity.Netcode.NetworkManager.Singleton != null &&
                 Unity.Netcode.NetworkManager.Singleton.IsConnectedClient;
             string scene = SceneManager.GetActiveScene().name;
             bool inLobby = scene == "Bootstrap";
             if (inLobby) gameMenuOpen = false;
-            bool menuPressed = false;
-            var leftAim = MetaAimHand.left;
-            if (leftAim != null && leftAim.added && leftAim.isTracked.isPressed)
-                menuPressed = ((MetaAimFlags)leftAim.aimFlags.ReadValue() & MetaAimFlags.MenuPressed) != 0;
-            var leftController = InputDevices.GetDeviceAtXRNode(XRNode.LeftHand);
-            if (leftController.isValid && leftController.TryGetFeatureValue(CommonUsages.menuButton, out bool controllerMenu))
-                menuPressed |= controllerMenu;
+            bool menuPressed = LeftControllerMenuPressed();
             if (menuPressed && !previousMenuPressed && !inLobby && connected) gameMenuOpen = !gameMenuOpen;
             previousMenuPressed = menuPressed;
-            panel.SetActive(inLobby && !connected && connectionPanelPlaced);
+            panel.SetActive(!connected);
             mapPanel.SetActive(inLobby && connected);
-            bool inGame = (scene == "JumpMap" || scene == "TestRoom") && connected;
-            menuButtonPanel.SetActive(inGame && !gameMenuOpen);
             gamePanel.SetActive(scene == "JumpMap" && connected && gameMenuOpen);
             testPanel.SetActive(scene == "TestRoom" && connected && gameMenuOpen);
+            puzzlePanel.SetActive(scene == "PuzzleStation" && connected && gameMenuOpen);
             Physics.SyncTransforms();
             if (statusLabel != null && session != null) statusLabel.text = session.Status;
             if (mapStatusLabel != null) mapStatusLabel.text = connected ? "Choose a map with your hands" : "Waiting for host";
@@ -483,6 +475,14 @@ namespace Semicolon.Core
             }
             foreach (var key in keys)
                 key.collider.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(.18f, .3f, .48f));
+            if (scene == "PuzzleStation" && connected && !gameMenuOpen)
+            {
+                HidePointer(leftPointer);
+                HidePointer(rightPointer);
+                HidePointer(leftHandPointer);
+                HidePointer(rightHandPointer);
+                return;
+            }
             bool leftTracked = UpdatePointer(leftPointer);
             bool rightTracked = UpdatePointer(rightPointer);
             bool leftHandTracked = UpdateHandPointer(leftHandPointer, true);
@@ -516,8 +516,7 @@ namespace Semicolon.Core
 
         private void Activate(string key)
         {
-            if (key == "MENU") gameMenuOpen = true;
-            else if (key == "RESUME") gameMenuOpen = false;
+            if (key == "RESUME") gameMenuOpen = false;
             else if (key == "CONNECT")
             {
                 if (System.Net.IPAddress.TryParse(address, out var ip) && ip.AddressFamily == System.Net.Sockets.AddressFamily.InterNetwork)
@@ -525,7 +524,7 @@ namespace Semicolon.Core
                 else statusLabel.text = "Invalid IPv4 address";
             }
             else if (key == "STOP") session.Stop();
-            else if (key == "JUMP MAP" || key == "TEST ROOM" || key == "RESTART" || key == "MAP SELECT" ||
+            else if (key == "JUMP MAP" || key == "PUZZLE" || key == "TEST ROOM" || key == "RESTART" || key == "MAP SELECT" ||
                      key == "START GAME" || key == "RESET GAME")
             {
                 bool sent = false;
@@ -535,8 +534,13 @@ namespace Semicolon.Core
                         if (key == "START GAME" || key == "RESET GAME")
                             player.RequestGameActionRpc(key == "START GAME");
                         else
-                            player.RequestSceneRpc(key == "MAP SELECT" ? "Bootstrap" :
-                                key == "TEST ROOM" ? "TestRoom" : "JumpMap");
+                        {
+                            string target = key == "RESTART" ? SceneManager.GetActiveScene().name :
+                                key == "MAP SELECT" ? "Bootstrap" : key == "TEST ROOM" ? "TestRoom" :
+                                key == "PUZZLE" ? "PuzzleStation" : "JumpMap";
+                            player.RequestSceneRpc(target, key == "RESTART");
+                            gameMenuOpen = false;
+                        }
                         sent = true;
                         break;
                     }

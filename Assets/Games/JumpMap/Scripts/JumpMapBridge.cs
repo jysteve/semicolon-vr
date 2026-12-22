@@ -86,42 +86,44 @@ namespace Semicolon.Games.JumpMap
             CreatePalmPlatforms();
             if (IsServer) CreatePcHandVisuals();
             CreateGoalMarkers();
-            if (!IsServer && Application.platform == RuntimePlatform.Android)
-            {
-                questPanel = FindAnyObjectByType<QuestConnectionPanel>();
-                foreach (var player in FindObjectsByType<Semicolon.Core.CoopPlayer>())
-                    if (player.IsOwner && player.Role == Semicolon.Core.CoopPlayer.PlayerRole.VR)
-                        player.transform.position = new Vector3(9.5f, 0f, 5.5f);
-                var cameraObject = GameObject.Find("QuestCamera");
-                if (cameraObject != null)
-                {
-                    questCamera = cameraObject.GetComponent<Camera>();
-                    questRig = cameraObject.transform.parent;
-                    oldRigPosition = questRig.position;
-                    oldRigRotation = questRig.rotation;
-                    questRig.SetPositionAndRotation(new Vector3(9.5f, 1.5f, 5.5f), Quaternion.Euler(0f, -90f, 0f));
-                }
-                if (questRig != null)
-                {
-                    CreateFadeScreen();
-                    var baseMaterial = Resources.Load<Material>("QuestPanelBase");
-                    if (baseMaterial != null)
-                    {
-                        handRayMaterial = new Material(baseMaterial);
-                        handRayMaterial.SetColor("_BaseColor", new Color(.2f, .9f, 1f));
-                        leftHandRay = CreateHandRay("Left hand aim");
-                        rightHandRay = CreateHandRay("Right hand aim");
-                    }
-                }
-            }
+            BindQuestRig();
             ApplyPosition();
+        }
+
+        private void BindQuestRig()
+        {
+            if (IsServer || Application.platform != RuntimePlatform.Android || questCamera != null) return;
+            questPanel = QuestConnectionPanel.Instance;
+            if (questPanel == null || questPanel.ViewCamera == null) return;
+            questCamera = questPanel.ViewCamera;
+            questRig = questCamera.transform.parent;
+            oldRigPosition = questRig.position;
+            oldRigRotation = questRig.rotation;
+            questRig.SetPositionAndRotation(new Vector3(9.5f, 1.5f, 5.5f), Quaternion.Euler(0f, -90f, 0f));
+            QuestHandInput.Refresh();
+            foreach (var player in FindObjectsByType<CoopPlayer>())
+                if (player.IsOwner && player.Role == CoopPlayer.PlayerRole.VR)
+                    player.transform.position = new Vector3(9.5f, 0f, 5.5f);
+            CreateFadeScreen();
+            var baseMaterial = Resources.Load<Material>("QuestPanelBase");
+            if (baseMaterial != null)
+            {
+                handRayMaterial = new Material(baseMaterial);
+                handRayMaterial.SetColor("_BaseColor", new Color(.2f, .9f, 1f));
+                leftHandRay = CreateHandRay("Left hand aim");
+                rightHandRay = CreateHandRay("Right hand aim");
+            }
         }
 
         public override void OnNetworkDespawn()
         {
             if (questPanel != null) questPanel.GameMessage = null;
             if (sectionTransition != null) StopCoroutine(sectionTransition);
-            if (questRig != null) questRig.SetPositionAndRotation(oldRigPosition, oldRigRotation);
+            if (questRig != null)
+            {
+                questRig.SetPositionAndRotation(oldRigPosition, oldRigRotation);
+                QuestHandInput.Refresh();
+            }
             if (fadeScreen != null) Destroy(fadeScreen);
             if (fadeMaterial != null) Destroy(fadeMaterial);
             if (leftHandVisual != null) Destroy(leftHandVisual.root);
@@ -143,6 +145,7 @@ namespace Semicolon.Games.JumpMap
         private void Update()
         {
             if (!IsSpawned) return;
+            BindQuestRig();
             ApplyPosition();
             ApplyPalmPlatforms();
             if (IsServer) ApplyPcHandVisuals();
@@ -192,10 +195,17 @@ namespace Semicolon.Games.JumpMap
                             break;
                         }
             }
-            if (IsClient && !IsServer && questCamera != null && !completed.Value && sectionTransition == null)
+            if (IsClient && !IsServer && questCamera != null && sectionTransition == null)
             {
                 SendPalmTracking();
                 SendFingerTracking();
+                if (completed.Value || (questPanel != null && questPanel.IsGameMenuOpen))
+                {
+                    leftGrabbing = rightGrabbing = false;
+                    if (leftHandRay != null) leftHandRay.enabled = false;
+                    if (rightHandRay != null) rightHandRay.enabled = false;
+                    return;
+                }
                 DriveHand(true, ref leftGrabbing, leftHandRay);
                 if (leftGrabbing) rightGrabbing = false;
                 if (leftGrabbing)

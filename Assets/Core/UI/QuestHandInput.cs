@@ -2,6 +2,8 @@ using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.XR.Hands;
+using UnityEngine.XR.Hands.OpenXR;
+using UnityEngine.InputSystem;
 using Unity.Scripting.LifecycleManagement;
 
 namespace Semicolon.Core
@@ -37,23 +39,51 @@ namespace Semicolon.Core
 
         public static bool TryGetTrackedHand(bool left, out XRHand hand)
         {
-            if (hands == null || !hands.running)
+            // The OpenXR feature's current subsystem is authoritative after a session restart.
+            var current = HandTracking.subsystem;
+            if (current != null && current.running) hands = current;
+            if (hands != null && hands.running)
             {
-                Subsystems.Clear();
-                SubsystemManager.GetSubsystems(Subsystems);
-                hands = Subsystems.Find(subsystem => subsystem.running);
+                hand = left ? hands.leftHand : hands.rightHand;
+                if (hand.isTracked) return true;
             }
-            hand = hands == null ? default : left ? hands.leftHand : hands.rightHand;
-            return hands != null && hand.isTracked;
+            Subsystems.Clear();
+            SubsystemManager.GetSubsystems(Subsystems);
+            foreach (var subsystem in Subsystems)
+            {
+                if (!subsystem.running || subsystem == hands) continue;
+                hand = left ? subsystem.leftHand : subsystem.rightHand;
+                if (!hand.isTracked) continue;
+                hands = subsystem;
+                return true;
+            }
+            hand = default;
+            return false;
         }
+
+        private static MetaAimHand FindAimHand(bool left)
+        {
+            var device = left ? MetaAimHand.left : MetaAimHand.right;
+            if (ValidAim(device)) return device;
+            var usage = left ? UnityEngine.InputSystem.CommonUsages.LeftHand : UnityEngine.InputSystem.CommonUsages.RightHand;
+            foreach (var candidate in InputSystem.devices)
+            {
+                if (candidate is not MetaAimHand aim || !ValidAim(aim)) continue;
+                foreach (var candidateUsage in aim.usages)
+                    if (candidateUsage == usage) return aim;
+            }
+            return null;
+        }
+
+        private static bool ValidAim(MetaAimHand device) => device != null && device.added &&
+            device.isTracked.isPressed && ((MetaAimFlags)device.aimFlags.ReadValue() & MetaAimFlags.Valid) != 0;
 
         public static bool TryGetAim(bool left, out Pose aim, out bool pinching)
         {
             aim = default;
             pinching = false;
-            MetaAimHand device = left ? MetaAimHand.left : MetaAimHand.right;
-            if (device != null && device.added && device.isTracked.isPressed &&
-                ((MetaAimFlags)device.aimFlags.ReadValue() & MetaAimFlags.Valid) != 0)
+            MetaAimHand device = FindAimHand(left);
+            if (device != null)
             {
                 aim = new Pose(device.devicePosition.ReadValue(), device.deviceRotation.ReadValue());
                 pinching = device.indexPressed.isPressed;

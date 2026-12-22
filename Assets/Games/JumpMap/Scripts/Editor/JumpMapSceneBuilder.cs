@@ -24,6 +24,88 @@ namespace Semicolon.Games.JumpMap.Editor
                 EditorSceneManager.OpenScene(Root + "Scenes/JumpMap.unity");
         }
 
+        [MenuItem("Semicolon/Add Tower Foundation")]
+        public static void AddTowerFoundation()
+        {
+            const string path = Root + "Scenes/JumpMap.unity";
+            var scene = UnityEngine.SceneManagement.SceneManager.GetActiveScene();
+            if (scene.path != path)
+            {
+                if (!Application.isBatchMode && !EditorSceneManager.SaveCurrentModifiedScenesIfUserWantsTo()) return;
+                scene = EditorSceneManager.OpenScene(path);
+            }
+
+            GameObject foundation = null;
+            foreach (var root in scene.GetRootGameObjects())
+                if (root.name == "Tower Foundation") foundation = root;
+            if (foundation != null && foundation.transform.Find("North Wall") != null)
+            {
+                Selection.activeGameObject = foundation;
+                Debug.Log("Hollow Tower Foundation already exists.");
+                return;
+            }
+            var baseMaterial = Material("TowerGround", new Color(.27f, .34f, .43f));
+            var wallMaterial = Material("TowerCore", new Color(.52f, .58f, .66f));
+            var roofMaterial = Material("TowerRoof", new Color(.30f, .52f, .69f));
+            if (foundation == null)
+            {
+                foundation = new GameObject("Tower Foundation");
+                foundation.transform.position = new Vector3(0f, 0f, 20f);
+                Undo.RegisterCreatedObjectUndo(foundation, "Add Tower Foundation");
+                TowerPart(foundation.transform, "Ground Floor", Vector3.zero,
+                    new Vector3(18f, 1f, 18f), baseMaterial);
+            }
+
+            var parent = foundation.transform;
+            // Convert only the two old starter pieces. Preserve any user-built course children.
+            MoveOrCreatePart(parent, "Tower Core", "North Wall", new Vector3(0f, 12.5f, 8.75f),
+                new Vector3(18f, 24f, .5f), wallMaterial);
+            TowerPart(parent, "West Wall", new Vector3(-8.75f, 12.5f, 0f),
+                new Vector3(.5f, 24f, 17f), wallMaterial);
+            TowerPart(parent, "East Wall", new Vector3(8.75f, 12.5f, 0f),
+                new Vector3(.5f, 24f, 17f), wallMaterial);
+            TowerPart(parent, "South Wall Left", new Vector3(-5.75f, 12.5f, -8.75f),
+                new Vector3(6.5f, 24f, .5f), wallMaterial);
+            TowerPart(parent, "South Wall Right", new Vector3(5.75f, 12.5f, -8.75f),
+                new Vector3(6.5f, 24f, .5f), wallMaterial);
+            TowerPart(parent, "Entrance Header", new Vector3(0f, 14f, -8.75f),
+                new Vector3(5f, 21f, .5f), wallMaterial);
+            MoveOrCreatePart(parent, "Roof Platform", "Top Landing", new Vector3(0f, 24.75f, 7f),
+                new Vector3(17f, .5f, 3f), roofMaterial);
+
+            EditorSceneManager.MarkSceneDirty(scene);
+            EditorSceneManager.SaveScene(scene);
+            AssetDatabase.SaveAssets();
+            Selection.activeGameObject = foundation;
+            if (SceneView.lastActiveSceneView != null)
+                SceneView.lastActiveSceneView.FrameSelected();
+            Debug.Log("Hollow Tower Foundation saved (18m ground, 24m walls, 17m clear interior, entrance and top landing).");
+        }
+
+        private static void MoveOrCreatePart(Transform parent, string oldName, string newName,
+            Vector3 position, Vector3 size, Material material)
+        {
+            var oldPart = parent.Find(oldName);
+            if (oldPart == null)
+            {
+                TowerPart(parent, newName, position, size, material);
+                return;
+            }
+            Undo.RecordObject(oldPart.gameObject, "Convert Tower Foundation");
+            Undo.RecordObject(oldPart, "Convert Tower Foundation");
+            oldPart.name = newName;
+            oldPart.localPosition = position;
+            oldPart.localScale = size;
+        }
+
+        private static void TowerPart(Transform parent, string name, Vector3 localPosition, Vector3 size, Material material)
+        {
+            var part = Cube(name, Vector3.zero, size, material);
+            Undo.RegisterCreatedObjectUndo(part, "Add Tower Part");
+            part.transform.SetParent(parent, false);
+            part.transform.localPosition = localPosition;
+        }
+
         [MenuItem("Semicolon/Build Jump Map")]
         public static void Build()
         {

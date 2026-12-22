@@ -1,5 +1,12 @@
 # Puzzle 작업 기록
 
+## 공통 메뉴 통합 (2026-12-22)
+
+- 공통 Quest 맵 선택 화면에 PUZZLE을 추가하고 PuzzleStation을 빌드 Scene 목록에 등록했다. 기존 Bootstrap의 네트워크 세션으로 두 플레이어가 같은 Scene을 로드한다.
+- 퍼즐의 조작과 화면은 유지하면서 Quest에서 공통 카메라와 OpenXR 손 입력을 재사용한다. 왼쪽 컨트롤러 메뉴 버튼으로 RESTART, MAP SELECT, RESUME을 사용할 수 있다.
+- 두 클라이언트의 네트워크 Scene 로드가 끝나면 퍼즐의 기존 브리핑을 시작한다. PC Enter 및 Quest 집기 준비 조작과 퍼즐 판정은 유지한다.
+- Unity 6000.7.0f1에서 C# 컴파일과 로컬 단독 Host의 PuzzleStation 진입·재로드·Bootstrap 복귀·JumpMap 진입·Bootstrap 복귀를 확인했다. 퍼즐 게임의 초기화와 로비 HUD 복원도 확인했다. 실제 PC–Quest 두 기기의 접속, Quest 손 입력과 메뉴는 후속 실기기 검증이 필요하다.
+
 - 담당자:
 - Scene 경로:
 - 새 Network Prefab 및 공통 등록 필요 사항:
