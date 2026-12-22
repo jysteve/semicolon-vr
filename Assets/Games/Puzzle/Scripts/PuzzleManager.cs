@@ -59,7 +59,7 @@ namespace Semicolon.Games.Puzzle
         bool sent;
         public void SetQuestHold(bool pressed)
         {
-            if(!Instructions || IsHost){sent=false;return;}
+            if(IsHost || PracticeComplete || (!Instructions && !Practice.Value)){sent=false;return;}
             if(pressed==sent && (!pressed || Time.unscaledTime<nextSend)) return;
             sent=pressed;
             nextSend=Time.unscaledTime+.12f;

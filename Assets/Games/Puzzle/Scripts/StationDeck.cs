@@ -237,7 +237,7 @@ namespace Semicolon.Games.Puzzle
             float age=ShockDuration*(1-Flash);
             hull.Power(age<.3f ? .22f : .72f);
             Located |= Mathf.Abs(Offset)<=2.65f;
-            if(Located && !game.Unlocked.Value) game.UnlockAt(next);
+            if(Located && !game.Unlocked.Value && !game.PracticeComplete) game.UnlockAt(next);
             bool urgent=!game.Practice.Value && game.TimeLeft<=15;
             if(!game.Practice.Value && Time.time>=nextTone)
             {
