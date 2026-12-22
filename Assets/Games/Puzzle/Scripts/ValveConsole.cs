@@ -3,7 +3,6 @@ using Semicolon.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
-using UnityEngine.XR.Hands;
 using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace Semicolon.Games.Puzzle
@@ -18,7 +17,13 @@ namespace Semicolon.Games.Puzzle
         Camera eye, pcEye;
         CoopPlayer pc;
         QuestConnectionPanel lobby;
-        readonly List<GameObject> hidden = new();
+        Transform questRig;
+        Vector3 previousRigPosition;
+        Quaternion previousRigRotation;
+        CameraClearFlags previousClearFlags;
+        Color previousBackground;
+        float previousNearClip;
+        bool sharedCamera;
         readonly List<XRNodeState> nodes = new();
         readonly List<Material> materials = new();
         readonly List<Mesh> meshes = new();
@@ -315,20 +320,27 @@ namespace Semicolon.Games.Puzzle
         {
             foreach (var cam in FindObjectsByType<Camera>(FindObjectsInactive.Include))
                 if (cam.gameObject.scene == gameObject.scene && cam.CompareTag("MainCamera")) eye=cam;
+            if (!game.SoloTest)
+            {
+                lobby = QuestConnectionPanel.Instance;
+                if (lobby && lobby.ViewCamera)
+                {
+                    if (eye && eye != lobby.ViewCamera) eye.gameObject.SetActive(false);
+                    eye = lobby.ViewCamera;
+                    sharedCamera = true;
+                    questRig = eye.transform.parent;
+                    previousRigPosition = questRig.position;
+                    previousRigRotation = questRig.rotation;
+                    previousClearFlags = eye.clearFlags;
+                    previousBackground = eye.backgroundColor;
+                    previousNearClip = eye.nearClipPlane;
+                }
+            }
             if (!eye) { Debug.LogError("[Puzzle] No station camera"); enabled=false; return; }
             eye.clearFlags=CameraClearFlags.SolidColor;
             eye.backgroundColor=new Color(.01f,.023f,.05f);
             if (game.SoloTest) return;
             hands=gameObject.AddComponent<PuzzleHands>();
-            lobby=FindAnyObjectByType<QuestConnectionPanel>();
-            if (lobby)
-            {
-                lobby.enabled=false;
-                Hide(GameObject.Find("QuestConnectionPanel"));
-                foreach (Transform child in lobby.transform)
-                    if (child.name=="QuestCameraRig" || child.name.EndsWith(" Controller") ||
-                        child.name.EndsWith(" Aim Dot") || child.name.EndsWith(" Controller Ray")) Hide(child.gameObject);
-            }
             eye.nearClipPlane=.045f;
             for (int i=0;i<2;i++)
             {
@@ -340,13 +352,6 @@ namespace Semicolon.Games.Puzzle
                 ray.endWidth=.003f;
                 rays[i]=ray;
             }
-        }
-
-        void Hide(GameObject go)
-        {
-            if (!go || !go.activeSelf) return;
-            hidden.Add(go);
-            go.SetActive(false);
         }
 
         void Preview(bool open)
@@ -394,29 +399,37 @@ namespace Semicolon.Games.Puzzle
             }
             else
             {
-                InputTracking.GetNodeStates(nodes);
                 bool tracked=false;
-                foreach (var node in nodes)
+                if (sharedCamera)
                 {
-                    if (node.nodeType!=XRNode.Head || !node.TryGetPosition(out var p) || !node.TryGetRotation(out var q)) continue;
-                    if (!aligned)
+                    tracked = lobby.IsHeadTracked;
+                    if (tracked && !aligned)
                     {
-                        originRotation=Quaternion.Euler(0,-q.eulerAngles.y,0);
-                        origin=p;
-                        aligned=true;
-                        board.gameObject.SetActive(true);
+                        Align(eye.transform.localPosition, eye.transform.localRotation);
+                        questRig.SetPositionAndRotation(originRotation * -origin, originRotation);
                     }
-                    eye.transform.SetPositionAndRotation(originRotation*(p-origin),originRotation*q);
-                    tracked=true;
-                    break;
+                    if (!tracked) aligned = false;
+                }
+                else
+                {
+                    InputTracking.GetNodeStates(nodes);
+                    foreach (var node in nodes)
+                    {
+                        if (node.nodeType!=XRNode.Head || !node.TryGetPosition(out var p) || !node.TryGetRotation(out var q)) continue;
+                        if (!aligned) Align(p, q);
+                        eye.transform.SetPositionAndRotation(originRotation*(p-origin),originRotation*q);
+                        tracked=true;
+                        break;
+                    }
                 }
                 if(hands)hands.Draw(tracked,origin,originRotation);
                 if(game.Briefing || (intro && intro.gameObject.activeSelf)) InstructionScreen();
                 bool pinching=false;
                 aimed=false;
+                bool menuOpen = lobby && lobby.IsGameMenuOpen;
                 for (int i=0;i<2;i++)
                 {
-                    if (!tracked || !Pointer(i,out var ray,out bool pressed))
+                    if (menuOpen || !tracked || !Pointer(i,out var ray,out bool pressed))
                     {
                         rays[i].enabled=false;
                         held[i]=true;
@@ -482,16 +495,22 @@ namespace Semicolon.Games.Puzzle
             }
         }
 
+        void Align(Vector3 position, Quaternion rotation)
+        {
+            originRotation = Quaternion.Euler(0, -rotation.eulerAngles.y, 0);
+            origin = position;
+            aligned = true;
+            board.gameObject.SetActive(true);
+        }
+
         bool Pointer(int side,out Ray ray,out bool pressed)
         {
-            var hand=side==0 ? MetaAimHand.left : MetaAimHand.right;
             Vector3 p;
             Quaternion q;
-            if (hand!=null && hand.added && hand.isTracked.isPressed && ((MetaAimFlags)hand.aimFlags.ReadValue() & MetaAimFlags.Valid)!=0)
+            if (QuestHandInput.TryGetAim(side == 0, out Pose aim, out pressed))
             {
-                p=hand.devicePosition.ReadValue();
-                q=hand.deviceRotation.ReadValue();
-                pressed=hand.indexPressed.isPressed;
+                p=aim.position;
+                q=aim.rotation;
             }
             else
             {
@@ -535,8 +554,17 @@ namespace Semicolon.Games.Puzzle
         {
             if (pc && Visible) Preview(false);
             if(hands)Destroy(hands);
-            if (lobby) lobby.enabled=true;
-            foreach (var obj in hidden) if (obj) obj.SetActive(true);
+            if (sharedCamera)
+            {
+                if (questRig) questRig.SetPositionAndRotation(previousRigPosition, previousRigRotation);
+                if (eye)
+                {
+                    eye.clearFlags = previousClearFlags;
+                    eye.backgroundColor = previousBackground;
+                    eye.nearClipPlane = previousNearClip;
+                }
+                QuestHandInput.Refresh();
+            }
             if (board) Destroy(board.gameObject);
             foreach (var m in materials) Destroy(m);
             foreach (var m in meshes) Destroy(m);

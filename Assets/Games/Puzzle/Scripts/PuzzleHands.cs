@@ -1,4 +1,4 @@
-using System.Collections.Generic;
+using Semicolon.Core;
 using UnityEngine;
 using UnityEngine.XR;
 using UnityEngine.XR.Hands;
@@ -12,12 +12,9 @@ namespace Semicolon.Games.Puzzle
             XRHandJointID.IndexProximal, XRHandJointID.IndexTip, XRHandJointID.MiddleTip,
             XRHandJointID.RingTip, XRHandJointID.LittleTip
         };
-        readonly List<XRHandSubsystem> systems=new();
         readonly Transform[,] dots=new Transform[2,Joints.Length+2];
         Transform root;
         Material tint;
-        XRHandSubsystem active;
-        float retry;
 
         void Awake()
         {
@@ -49,17 +46,10 @@ namespace Semicolon.Games.Puzzle
             if(!isActiveAndEnabled)return;
             root.gameObject.SetActive(tracked);
             if(!tracked)return;
-            if((active==null || !active.running) && Time.unscaledTime>=retry)
-            {
-                retry=Time.unscaledTime+1;
-                SubsystemManager.GetSubsystems(systems);
-                active=systems.Find(system=>system.running);
-            }
             root.SetPositionAndRotation(rotation*(-origin),rotation);
             for(int side=0;side<2;side++)
             {
-                XRHand hand=active!=null && active.running?(side==0?active.leftHand:active.rightHand):default;
-                bool hasHand=active!=null && active.running && hand.isTracked;
+                bool hasHand=QuestHandInput.TryGetTrackedHand(side == 0, out XRHand hand);
                 for(int i=0;i<Joints.Length;i++)
                 {
                     var dot=dots[side,i];

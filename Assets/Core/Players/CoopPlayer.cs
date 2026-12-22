@@ -26,7 +26,7 @@ namespace Semicolon.Core
             if (motor != null) motor.enabled = Role == PlayerRole.PC;
             BuildAvatar();
             SceneManager.sceneLoaded += OnSceneLoaded;
-            if (IsOwner && Role == PlayerRole.PC) PlaceForScene(SceneManager.GetActiveScene().name);
+            if (IsOwner) PlaceForScene(SceneManager.GetActiveScene().name);
         }
         public override void OnNetworkDespawn()
         {
@@ -47,18 +47,26 @@ namespace Semicolon.Core
             avatar.transform.localScale = new Vector3(.75f, .9f, .75f);
             Destroy(avatar.GetComponent<Collider>());
             if (oldMaterial != null) avatar.GetComponent<Renderer>().sharedMaterial = oldMaterial;
+            avatar.SetActive(SceneManager.GetActiveScene().name != "PuzzleStation");
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (IsSpawned && IsOwner && Role == PlayerRole.PC) PlaceForScene(scene.name);
+            if (avatar != null) avatar.SetActive(scene.name != "PuzzleStation");
+            if (IsSpawned && IsOwner) PlaceForScene(scene.name);
         }
 
         private void PlaceForScene(string sceneName)
         {
-            if (sceneName != "JumpMap") return;
+            if (Role == PlayerRole.VR)
+            {
+                if (sceneName == "PuzzleStation" || sceneName == "Bootstrap")
+                    transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                return;
+            }
+            if (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "TestRoom") return;
             if (motor != null) motor.enabled = false;
-            transform.SetPositionAndRotation(new Vector3(0f, 2f, 0f), Quaternion.identity);
+            transform.SetPositionAndRotation(sceneName == "JumpMap" ? new Vector3(0f, 2f, 0f) : Vector3.zero, Quaternion.identity);
             verticalSpeed = 0f;
             pitch = 0f;
             if (playerCamera != null) playerCamera.transform.localRotation = Quaternion.identity;
@@ -97,14 +105,15 @@ namespace Semicolon.Core
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
-        public void RequestSceneRpc(string sceneName, RpcParams rpcParams = default)
+        public void RequestSceneRpc(string sceneName, bool restart = false, RpcParams rpcParams = default)
         {
+            string currentScene = SceneManager.GetActiveScene().name;
             if (!IsServer || Role != PlayerRole.VR || rpcParams.Receive.SenderClientId != OwnerClientId ||
                 NetworkManager.ConnectedClientsIds.Count != 2 ||
-                (sceneName != "JumpMap" && sceneName != "TestRoom" && sceneName != "Bootstrap") ||
-                SceneManager.GetActiveScene().name == sceneName ||
+                (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "TestRoom" && sceneName != "Bootstrap") ||
+                (restart ? (currentScene != "JumpMap" && currentScene != "PuzzleStation") || sceneName != currentScene : sceneName == currentScene) ||
                 !Application.CanStreamedLevelBeLoaded(sceneName) ||
-                (lastSceneRequestTime > 0f && Time.time - lastSceneRequestTime < 1f)) return;
+                (lastSceneRequestTime > 0f && Time.time - lastSceneRequestTime < .2f)) return;
             var result = NetworkManager.SceneManager.LoadScene(sceneName, LoadSceneMode.Single);
             if (result != Unity.Netcode.SceneEventProgressStatus.Started)
                 Debug.LogError("Network scene load failed: " + sceneName + " (" + result + ")");
