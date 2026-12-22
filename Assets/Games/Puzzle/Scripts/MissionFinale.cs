@@ -59,6 +59,45 @@ namespace Semicolon.Games.Puzzle
             return o.transform;
         }
 
+        Transform outpost;
+
+        void BuildOutpost()
+        {
+            outpost=new GameObject("Lunar relay station").transform;
+            outpost.SetParent(stage,false);
+            outpost.localPosition=new(-2,0,11);
+            outpost.localRotation=Quaternion.Euler(0,12,0);
+            const PrimitiveType block=PrimitiveType.Cube, drum=PrimitiveType.Cylinder;
+            Piece(outpost,block,new(0,.18f,0),new(7.8f,.36f,3.7f),Iron);
+            Piece(outpost,block,new(0,1.04f,0),new(6,.98f,1.4f),White);
+            for(int i=0;i<2;i++)
+            {
+                float x=i==0?-1.62f:1.55f;
+                float radius=i==0?1.6f:1.14f;
+                Piece(outpost,drum,new(x,1.35f,0),new(radius*2,1,radius*2),White);
+                Piece(outpost,PrimitiveType.Sphere,new(x,2.31f,0),new(radius*2,1.62f,radius*2),White);
+                Piece(outpost,drum,new(x,1.84f,0),new(radius*2+.06f,.29f,radius*2+.06f),Black);
+                Piece(outpost,drum,new(x,1.38f,0),new(radius*2+.08f,.065f,radius*2+.08f),Gold);
+                for(int j=-2;j<=2;j++)
+                {
+                    float angle=j*.5f;
+                    Piece(outpost,block,new(x+radius*Mathf.Sin(angle),1.84f,-radius*Mathf.Cos(angle)),
+                        new(.32f,.21f,.13f),Glow).localRotation=Quaternion.Euler(0,-j*28.65f,0);
+                }
+            }
+            Piece(outpost,block,new(-1.62f,.84f,-1.6f),new(1.04f,1.1f,.51f),Iron);
+            Piece(outpost,block,new(-1.62f,.8f,-1.87f),new(.71f,.9f,.05f),Black);
+            Piece(outpost,block,new(-1.62f,1.32f,-1.87f),new(.82f,.08f,.06f),Glow);
+            Piece(outpost,drum,new(-1.62f,3.73f,0),new(.21f,.76f,.21f),Iron);
+            var dish=Piece(outpost,PrimitiveType.Sphere,new(-1.62f,4.54f,0),new(2.3f,.32f,2.3f),White);
+            dish.localRotation=Quaternion.Euler(-28,0,-38);
+            Vector3 axis=dish.localRotation*Vector3.up;
+            Piece(outpost,drum,dish.localPosition+axis*.48f,new(.07f,.48f,.07f),Iron).localRotation=dish.localRotation;
+            Piece(outpost,PrimitiveType.Sphere,dish.localPosition+axis,new(.22f,.22f,.22f),Gold);
+            Piece(outpost,drum,new(3.34f,2.12f,0),new(.12f,1.98f,.12f),Iron);
+            Piece(outpost,block,new(3.34f,4.1f,0),new(.19f,.25f,.19f),Glow);
+        }
+
         void Build()
         {
             stage=new GameObject("Approach").transform;
@@ -202,10 +241,13 @@ namespace Semicolon.Games.Puzzle
             stage.gameObject.SetActive(true);
             if(Age<Approach || !won)
             {
+                if(outpost)outpost.gameObject.SetActive(false);
                 Fly(won,Age-Cut);
                 return;
             }
             float t=Mathf.Clamp01((Age-Approach)/(End-Approach));
+            if(!outpost)BuildOutpost();
+            outpost.gameObject.SetActive(true);
             dome.localPosition=Vector3.zero;
             foreach(var jet in exhaust)jet.gameObject.SetActive(false);
             sky.SetFloat("_Warp",0);

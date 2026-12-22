@@ -79,11 +79,11 @@ Shader "Puzzle/OrbitView"
     sky*=1-.54*exp(-100*filament);
     sky+=stars(r*220,.88,.021)*veil*float3(.66,.82,1);
     sky+=galaxy(r);
-    sky+=stars(r*139,.961,.009)*float3(.7,.82,1)+stars(r*327,.948,.025)*(.15+band*.5);
+    sky+=stars(r*139,lerp(.89,.961,saturate(_Warp)),.009)*float3(.7,.82,1)+stars(r*327,lerp(.85,.948,saturate(_Warp)),.025)*(.15+band*.5);
     float lane=dot(r,normalize(float3(.43,-1,.03)))+.055*(dust-.5);
     float glow=exp(-abs(lane)*13)*(1-.8*exp(-abs(lane+.012)*95));
     sky+=glow*(float3(.34,.28,.24)*dust*dust+stars(r*440,.78,.046)*float3(.48,.52,.83));
-    sky+=stars(r*63,.975,.006)*lerp(float3(.4,.65,1),float3(1,.65,.29),gas);
+    sky+=stars(r*63,lerp(.955,.975,saturate(_Warp)),.006)*lerp(float3(.4,.65,1),float3(1,.65,.29),gas);
     sky+=galaxy(normalize(float3(-r.z,r.y+.08,-r.x)))*float3(.39,.65,1);
     if(_Warp>0)
     {
@@ -132,6 +132,10 @@ Shader "Puzzle/OrbitView"
         shade+=(.12+local.x*.38)*exp(-abs(crater-1)*10)-(.11+local.x*.4)*(1-smoothstep(.5,1,crater));
         shade*=.65+.32*noise(ground*3.7);
         float2 offset=ground.xz-float2(500,0);
+        float2 baseDelta=offset-float2(-2,11);
+        float2 baseUV=float2(dot(baseDelta,float2(.978,-.208)),dot(baseDelta,float2(.208,.978)));
+        float2 edge=abs(baseUV-float2(.42,.38))-float2(3.94,1.88);
+        shade*=.38+.62*smoothstep(-.12,.48,max(edge.x,edge.y));
         float height=7*(1-_Approach)*(1-_Approach);
         float2 q=offset-float2(.52,.4)*(height+1.45);
         float body=length(q/float2(1.65,3.6));
