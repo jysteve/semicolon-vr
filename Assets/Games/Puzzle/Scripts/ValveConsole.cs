@@ -486,10 +486,11 @@ namespace Semicolon.Games.Puzzle
             UpdateChart();
             Feedback();
             footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
-                (game.SoloTest?"":"   ·   조준 후 집기");
+                (game.SoloTest?"":"   ·   조준 후 핀치");
             if(game.Running.Value && game.Unlocked.Value && game.Solved.Value>=2)
                 footer.text=mode==3?$"배선 {game.Progress.Value}/2  ·  "+(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호로 취소"):
                     mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀  2/2 · 원을 깃발로 이동하세요":"접근  1/2 · 원을 깃발로 이동하세요";
+            if(mode==3 && !game.CanWire)footer.text="PC가 E로 차단기를 잡을 때까지 기다리세요";
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"
@@ -500,7 +501,7 @@ namespace Semicolon.Games.Puzzle
                 status.text=game.PracticeComplete?PuzzleCopy.PracticeDone:
                     !game.Unlocked.Value?PuzzleCopy.Wait:!aimed?PuzzleCopy.Aim:game.SoloTest?"클릭하세요":PuzzleCopy.Pinch;
                 footer.characterSize=.028f*.18f;
-                footer.text=game.SoloTest?"":(game.PracticeComplete?"다시 집기를 길게 누르세요":"집기 · "+PuzzleCopy.Skip)+
+                footer.text=game.SoloTest?"":(game.PracticeComplete?"다시 엄지와 검지를 맞대고 유지하세요":"핀치 · "+PuzzleCopy.Skip)+
                     $"  ·   PC {game.PcReady.Value:P0}  VR {game.VrReady.Value:P0}";
             }
             else
@@ -511,7 +512,7 @@ namespace Semicolon.Games.Puzzle
             if(game.FinalSync)
             {
                 status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
-                footer.text=game.VrReady.Value>0?"집기를 유지하세요 · PC와 함께 복구하세요":"손을 뗀 뒤 PC의 Enter와 동시에 집기를 길게 누르세요";
+                footer.text=game.VrReady.Value>0?"손가락을 맞댄 채 유지하세요":"손가락을 벌렸다가 PC와 동시에 핀치를 유지하세요";
             }
             if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
@@ -566,6 +567,7 @@ namespace Semicolon.Games.Puzzle
                 line.sharedMaterial=target ? light : cyan;
             }
             if(target)aimed=true;
+            if (game.Mission==3 && !game.CanWire)return;
             if (!game.Unlocked.Value || !target || !activate || !game.Running.Value || Time.unscaledTime-lastPress<.28f) return;
             selected=System.Array.IndexOf(valves,target);
             lastPress=Time.unscaledTime;

@@ -71,7 +71,9 @@ namespace Semicolon.Games.Puzzle
         public bool Located { get; private set; }
         public int Site => AlertSector>=0 && game.Solved.Value==game.Target-1 ? 4 : AlertSector;
         Vector3 rest;
-        float shakeUntil;
+        float shakeUntil, feedbackUntil;
+        int seenRevision, seenMistakes, seenSolved;
+        string partnerAction;
         const float ShockDuration=.68f;
         DeckEquipment equipment;
         float Flash => Mathf.Clamp01((shakeUntil-Time.unscaledTime)/ShockDuration);
@@ -357,6 +359,9 @@ namespace Semicolon.Games.Puzzle
                     hitIndex=0;
                     hitAge=1;
                     nextHit=Time.time+11+roundSeed%6;
+                    seenRevision=game.Revision.Value;
+                    seenMistakes=seenSolved=0;
+                    feedbackUntil=0;
                     hull.RefreshCodes();
                     AlertSector=-1;
                 }
@@ -419,8 +424,20 @@ namespace Semicolon.Games.Puzzle
             float age=ShockDuration*(1-Flash);
             hull.Power(age<.3f ? .22f : .72f);
             walked |= view.transform.position.z>.6f;
-            Located |= !preview && FocusPanel();
+            bool focused=!preview && FocusPanel();
+            Located |= focused;
             if(Located && !game.FinalSync && !game.Unlocked.Value && !game.PracticeComplete) game.UnlockAt(next);
+            game.SetBreaker(focused && Keyboard.current?.eKey.isPressed==true);
+            if(seenRevision!=game.Revision.Value)
+            {
+                bool changed=seenSolved!=game.Solved.Value;
+                partnerAction=game.Mistakes.Value>seenMistakes?"VR · 입력 오류":
+                    changed?"VR · 수리 완료":game.Mission==3?(game.BreakerHeld.Value?"차단기 유지 중":"차단기 해제"):"VR · 입력 수신";
+                feedbackUntil=Time.unscaledTime+(changed?1.6f:.85f);
+                seenRevision=game.Revision.Value;
+                seenMistakes=game.Mistakes.Value;
+                seenSolved=game.Solved.Value;
+            }
             bool urgent=!game.Practice.Value && game.TimeLeft<=15;
             if(!game.Practice.Value && Time.time>=nextTone)
             {
@@ -674,7 +691,7 @@ namespace Semicolon.Games.Puzzle
             {
                 PuzzleStyle.Card(new(mid-352,h*.5f-46,704,92),Dark);
                 Label(new(mid-342,h*.5f-42,684,44),PuzzleCopy.PracticeDone,26,Cyan);
-                Label(new(mid-342,h*.5f+4,684,34),game.SoloTest?$"Enter를 길게 누르세요   {game.PcReady.Value:P0}":$"다시 길게 누르세요   PC Enter {game.PcReady.Value:P0}   VR 집기 {game.VrReady.Value:P0}",19,PuzzleStyle.Cream);
+                Label(new(mid-342,h*.5f+4,684,34),game.SoloTest?$"Enter를 길게 누르세요   {game.PcReady.Value:P0}":$"다시 길게 누르세요   PC Enter {game.PcReady.Value:P0}   VR 핀치 {game.VrReady.Value:P0}",19,PuzzleStyle.Cream);
                 GUI.matrix=old;
                 return;
             }
@@ -692,7 +709,7 @@ namespace Semicolon.Games.Puzzle
                 string instruction=Located && AlertSector>=0?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 VR 팀원에게 알려 주세요"):
                     !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":LookHint;
                 Label(new(mid-300,h-132,600,45),instruction,23,PuzzleStyle.Cream);
-                Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   집기 {game.VrReady.Value:P0}",17,Cyan);
+                Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   핀치 {game.VrReady.Value:P0}",17,Cyan);
                 GUI.matrix=old;
                 return;
             }
@@ -720,13 +737,20 @@ namespace Semicolon.Games.Puzzle
             if(game.FinalSync)
             {
                 PuzzleStyle.Card(new(mid-315,112,630,118),Dark);
-                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"키를 뗀 뒤 Enter와 VR 집기를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
+                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"키를 뗀 뒤 Enter와 VR 핀치를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
                 Fill(new(mid-260,171,520,13),PuzzleStyle.Ink);
                 Fill(new(mid-260,171,520*game.PcReady.Value,13),Cyan);
                 Label(new(mid-290,188,580,32),$"비상 복구   {game.PcReady.Value:P0}",19,Cyan);
                 Label(new(mid-320,h-55,640,28),game.SoloTest?"혼자 연습 중 · VR 입력 자동 처리":game.VrReady.Value>0?"VR 입력 중":"VR 입력 대기 중",18,Cyan);
                 GUI.matrix=old;
                 return;
+            }
+            if(running && !game.SoloTest)
+            {
+                string state=Time.unscaledTime<feedbackUntil?partnerAction:Located?"VR · 입력 대기":"VR · PC 안내 대기";
+                if(Located && mode==3)state=!game.BreakerHeld.Value?"차단기 조작 대기":game.Plug.Value<0?"차단기 유지 · VR 연결 대기":$"VR · {game.Plug.Value+1}번 선택";
+                PuzzleStyle.Card(new(16,22,240,46),Dark);
+                Label(new(20,26,232,38),state,17,Cyan);
             }
             string hint=running && !Located && Mathf.Abs(Offset)<=2.65f?LookHint:!running?"R  시작    ·    두 사람이 준비되면 시작합니다.":PuzzleCopy.Move;
             if(running && Located)
@@ -746,7 +770,8 @@ namespace Semicolon.Games.Puzzle
                 {
                     0=>PuzzleCopy.Code,
                     1=>$"{PuzzleCopy.Order}  {game.Progress.Value}/4",
-                    2=>$"연결할 단자 번호를 두 개씩 전달하세요  {game.Progress.Value}/2",
+                    2=>game.SoloTest?$"차단기 자동 유지 · 단자를 두 개씩 연결하세요  {game.Progress.Value}/2":
+                        game.BreakerHeld.Value?$"E를 유지하고 VR에 단자 두 쌍을 알려 주세요  {game.Progress.Value}/2":"배선함을 바라보고 E를 누른 채 유지하세요",
                     3=>$"오른쪽부터 거꾸로 읽어 주세요  {game.Progress.Value}/5",
                     _=>game.ReturnLeg?"위험 칸이 바뀌었어요. 출발점까지 안내하세요.":PuzzleCopy.Guide
                 };

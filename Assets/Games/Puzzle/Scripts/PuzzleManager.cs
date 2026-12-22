@@ -57,6 +57,18 @@ namespace Semicolon.Games.Puzzle
         double remoteUntil;
         float nextSend;
         bool sent;
+        public readonly NetworkVariable<bool> BreakerHeld=new();
+        public bool CanWire=>Solo || BreakerHeld.Value;
+        public void SetBreaker(bool held)
+        {
+            if(!IsHost || Solo)return;
+            bool active=held && Running.Value && Mission==3 && Unlocked.Value;
+            if(BreakerHeld.Value==active)return;
+            BreakerHeld.Value=active;
+            if(!active)Plug.Value=-1;
+            Revision.Value++;
+        }
+
         public bool FinalSync=>Running.Value && Mission==2 && Progress.Value==2;
         double HoldPhase=>FinalSync?-Seed.Value:PracticeComplete?PracticeEnd.Value:IntroUntil.Value;
         double lastHoldPhase;
@@ -302,6 +314,7 @@ namespace Semicolon.Games.Puzzle
             int seed=Random.Range(1,int.MaxValue);
             Seed.Value=seed==Seed.Value?seed+1:seed;
             permutation = Shuffle(Seed.Value, n);
+            BreakerHeld.Value=false;
             Plug.Value=-1;
             WiredMask.Value=0;
             manifold=Shuffle(Random.Range(1,int.MaxValue),4);
@@ -329,6 +342,7 @@ namespace Semicolon.Games.Puzzle
 
         private void Finish(bool won)
         {
+            BreakerHeld.Value=false;
             Unlocked.Value=false;
             Practice.Value=false;
             PracticeEnd.Value=0;
@@ -353,6 +367,7 @@ namespace Semicolon.Games.Puzzle
             if (PracticeComplete)return;
             if (!Practice.Value && TimeLeft <= 0) { Finish(false); return; }
             if (!Unlocked.Value || valveIndex < 0 || valveIndex >= permutation.Length) return;
+            if(Mission==3 && (!CanWire || (!Solo && Keyboard.current?.eKey.isPressed!=true)))return;
             ulong sender = rpc.Receive.SenderClientId;
             if (!NetworkManager.ConnectedClients.TryGetValue(sender, out var client)) return;
             if (Solo)
@@ -374,7 +389,11 @@ namespace Semicolon.Games.Puzzle
             {
                 if(valveIndex!=permutation[ValveSector]){Progress.Value=0;Error();return;}
             }
-            if(Mission==3 && !Connect(valveIndex))return;
+            if(Mission==3)
+            {
+                if(!Connect(valveIndex))return;
+                BreakerHeld.Value=false;
+            }
             if(Practice.Value)
             {
                 FinishPractice();
