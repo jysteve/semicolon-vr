@@ -129,7 +129,7 @@ namespace Semicolon.Games.Puzzle
         TextMesh footer, relay;
         int mode=-1, seed, selected = -1;
         float lastPress = -1;
-        bool aligned;
+        bool aligned, aimed;
         Quaternion originRotation;
         Vector3 origin;
         Material dark, rim, light, cyan;
@@ -410,6 +410,7 @@ namespace Semicolon.Games.Puzzle
                 }
                 if(game.Briefing || (intro && intro.gameObject.activeSelf)) InstructionScreen();
                 bool pinching=false;
+                aimed=false;
                 for (int i=0;i<2;i++)
                 {
                     if (!tracked || !Pointer(i,out var ray,out bool pressed))
@@ -454,6 +455,20 @@ namespace Semicolon.Games.Puzzle
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"
                 : seenResult==PuzzleResult.None?PuzzleCopy.Standby:ResultStatus();
+            if(game.Practice.Value)
+            {
+                status.characterSize=.033f*.18f;
+                status.text=game.PracticeComplete?PuzzleCopy.PracticeDone:
+                    (aimed?"[완료] ":"[ ] ")+PuzzleCopy.Aim+"    [ ] "+PuzzleCopy.Pinch;
+                footer.characterSize=.028f*.18f;
+                footer.text=game.PracticeComplete?"":(game.Unlocked.Value?"집기":PuzzleCopy.Wait)+
+                    $"  ·  {PuzzleCopy.Skip}  PC {game.PcReady.Value:P0}  Quest {game.VrReady.Value:P0}";
+            }
+            else
+            {
+                status.characterSize=.042f*.18f;
+                footer.characterSize=.035f*.18f;
+            }
             if (!game.Running.Value) { footer.text=""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
@@ -506,6 +521,7 @@ namespace Semicolon.Games.Puzzle
                 line.SetPosition(1,ray.GetPoint(distance));
                 line.sharedMaterial=target ? light : cyan;
             }
+            if(target)aimed=true;
             if (!game.Unlocked.Value || !target || !activate || !game.Running.Value || Time.unscaledTime-lastPress<.28f) return;
             selected=System.Array.IndexOf(valves,target);
             lastPress=Time.unscaledTime;

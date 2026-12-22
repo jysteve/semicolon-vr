@@ -145,7 +145,11 @@ namespace Semicolon.Games.Puzzle
                 controller.enabled=true;
                 view.transform.localRotation=Quaternion.identity;
                 Located=false;
-                if(game.Running.Value)roundSeed=game.Seed.Value;
+                if(game.Running.Value)
+                {
+                    roundSeed=game.Seed.Value;
+                    AlertSector=-1;
+                }
             }
             inBriefing=game.Briefing;
             if(game.Briefing && !paused && view.gameObject.activeInHierarchy)
@@ -161,7 +165,7 @@ namespace Semicolon.Games.Puzzle
             int next=game.Running.Value?game.CurrentLeakSector.Value:-1;
             if(next!=AlertSector)
             {
-                if(next>=0 && AlertSector<0)
+                if(next>=0 && AlertSector<0 && !game.Practice.Value)
                 {
                     shakeUntil=Time.unscaledTime+ShockDuration;
                     equipment.Strike(view.GetComponentInParent<CharacterController>());
@@ -203,8 +207,8 @@ namespace Semicolon.Games.Puzzle
             hull.Power(age<.3f ? .22f : .72f);
             Located |= Mathf.Abs(Offset)<=2.65f;
             if(Located && !game.Unlocked.Value) game.UnlockAt(next);
-            bool urgent=game.TimeLeft<=10;
-            if(Time.time>=nextTone)
+            bool urgent=!game.Practice.Value && game.TimeLeft<=10;
+            if(!game.Practice.Value && Time.time>=nextTone)
             {
                 alarm.pitch=urgent?1.25f:1;
                 alarm.PlayOneShot(beep);
@@ -413,6 +417,13 @@ namespace Semicolon.Games.Puzzle
                 GUI.matrix=old;
                 return;
             }
+            if(game.PracticeComplete)
+            {
+                PuzzleStyle.Card(new(mid-352,h*.5f-46,704,92),Dark);
+                Label(new(mid-342,h*.5f-40,684,80),PuzzleCopy.PracticeDone,26,Cyan);
+                GUI.matrix=old;
+                return;
+            }
             if(Door.Prompt!=null) {
                 PuzzleStyle.Card(new(mid-123,h*.62f,246,40),Dark);
                 Label(new(mid-123,h*.62f,246,40),Door.Prompt,17,Cyan);
@@ -424,7 +435,7 @@ namespace Semicolon.Games.Puzzle
             int seconds=Mathf.CeilToInt(game.TimeLeft);
             bool lost=game.Result.Value==PuzzleResult.Lost;
             Color accent=running?PuzzleStyle.Focus:Cyan;
-            if(running)Warning(w,h,Mathf.Max(Flash,seconds<=10?.92f:.28f));
+            if(running && !game.Practice.Value)Warning(w,h,Mathf.Max(Flash,seconds<=10?.92f:.28f));
             PuzzleStyle.Card(new(mid-278,22,556,72),Dark);
 
             int mode=game.Mission;
@@ -435,7 +446,18 @@ namespace Semicolon.Games.Puzzle
                 lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
             Label(new(mid-146,28,292,58),status,Located?36:27,accent);
             Label(new(mid+149,27,122,23),"TIME LEFT",18,Cyan);
-            Label(new(mid+149,48,122,38),running?$"{seconds/60:00}:{seconds%60:00}":"--:--",30,running&&seconds<=10?Red:PuzzleStyle.Cream);
+            Label(new(mid+149,48,122,38),running && !game.Practice.Value?$"{seconds/60:00}:{seconds%60:00}":"--:--",30,running&&seconds<=10?Red:PuzzleStyle.Cream);
+            if(game.Practice.Value)
+            {
+                PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
+                Label(new(mid-300,h-176,600,33),PuzzleCopy.Practice,21,PuzzleStyle.Focus);
+                bool moved=view.transform.position.z>1 || Located;
+                Label(new(mid-300,h-140,600,31),(moved?"[완료] ":"[ ] ")+"이동하세요    "+(Located?"[완료] ":"[ ] ")+"빨간 표시에 도착하세요",19,Cyan);
+                Label(new(mid-300,h-107,600,31),Located?"[ ] "+game.SectorCode(AlertSector)+"  "+PuzzleCopy.Code:"[ ] "+PuzzleCopy.Code,20,PuzzleStyle.Cream);
+                Label(new(mid-300,h-72,600,40),$"Enter + 집기   {PuzzleCopy.Skip}   PC {game.PcReady.Value:P0}   Quest {game.VrReady.Value:P0}",17,Cyan);
+                GUI.matrix=old;
+                return;
+            }
             PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);
             Label(new(mid-306,h-85,306,28),$"REPAIRED   {game.Solved.Value} / {game.Target}",17,Cyan);
             Label(new(mid,h-85,306,28),$"ERRORS   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);

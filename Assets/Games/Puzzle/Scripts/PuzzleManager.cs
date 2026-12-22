@@ -38,6 +38,10 @@ namespace Semicolon.Games.Puzzle
         public readonly NetworkVariable<int> Solved = new();
         public readonly NetworkVariable<int> Mistakes = new();
         // 남은 시간을 매 프레임 동기화하지 않고, "끝나는 서버 시각" 하나만 공유한다.
+        public readonly NetworkVariable<bool> Practice=new();
+        public readonly NetworkVariable<double> PracticeEnd=new();
+        public bool PracticeComplete=>PracticeEnd.Value>0;
+        bool enterReleased, gripReleased;
         public const float IntroDuration=7.5f;
         public readonly NetworkVariable<double> IntroUntil = new();
         public bool Briefing => IntroUntil.Value>0;
@@ -61,7 +65,7 @@ namespace Semicolon.Games.Puzzle
         void HoldRpc(bool pressed,double intro,RpcParams rpc=default)
         {
             ulong id=rpc.Receive.SenderClientId;
-            if(!Instructions || intro!=IntroUntil.Value || Solo || id==NetworkManager.ServerClientId ||
+            if((!Instructions && !Practice.Value) || PracticeComplete || intro!=IntroUntil.Value || Solo || id==NetworkManager.ServerClientId ||
                 !NetworkManager.ConnectedClients.TryGetValue(id,out var c) || !c.PlayerObject ||
                 !c.PlayerObject.TryGetComponent<CoopPlayer>(out var player) ||
                 player.OwnerClientId!=id || player.Role!=CoopPlayer.PlayerRole.VR) return;
@@ -125,7 +129,7 @@ namespace Semicolon.Games.Puzzle
         }
         public void UnlockAt(int sector)
         {
-            if(IsHost && Running.Value && sector==CurrentLeakSector.Value)Unlocked.Value=true;
+            if(IsHost && Running.Value && !PracticeComplete && sector==CurrentLeakSector.Value)Unlocked.Value=true;
         }
 
         private double nextRemoteInput;
@@ -179,7 +183,40 @@ namespace Semicolon.Games.Puzzle
                 if (gameState.Phase.Value != MatchPhase.Playing) { Debug.LogWarning("[Puzzle] 2인 접속이 필요합니다.", this); return; }
             }
 
+            Practice.Value=Briefing;
             IntroUntil.Value=0;
+            if(Practice.Value)
+            {
+                PcReady.Value=VrReady.Value=0;
+                enterReleased=gripReleased=false;
+                remoteUntil=NetworkManager.ServerTime.Time+.45;
+            }
+            BeginPuzzle();
+        }
+
+        void PracticeTick()
+        {
+            if(PracticeComplete)
+            {
+                if(NetworkManager.ServerTime.Time<PracticeEnd.Value)return;
+            }
+            else
+            {
+                bool press=Keyboard.current?.enterKey.isPressed==true;
+                bool pinch=NetworkManager.ServerTime.Time<remoteUntil;
+                enterReleased|=!press;
+                gripReleased|=!pinch;
+                PcReady.Value=Advance(PcReady.Value,enterReleased && press);
+                VrReady.Value=Solo?1:Advance(VrReady.Value,gripReleased && pinch);
+                if(PcReady.Value<1 || VrReady.Value<1)return;
+            }
+            Practice.Value=false;
+            PracticeEnd.Value=0;
+            BeginPuzzle();
+        }
+
+        void BeginPuzzle()
+        {
             int n = valves.Length;
             Seed.Value = Random.Range(1, int.MaxValue);
             permutation = Shuffle(Seed.Value, n);
@@ -203,6 +240,8 @@ namespace Semicolon.Games.Puzzle
         private void Finish(bool won)
         {
             Unlocked.Value=false;
+            Practice.Value=false;
+            PracticeEnd.Value=0;
             RemainingSeconds.Value=Mathf.CeilToInt(TimeLeft);
             Running.Value = false;
             Result.Value = won ? PuzzleResult.Won : PuzzleResult.Lost;
@@ -221,7 +260,8 @@ namespace Semicolon.Games.Puzzle
         public void SubmitValveRpc(int valveIndex, int round = 0, int step = -1, int revision = -1, RpcParams rpc = default)
         {
             if (!IsServer || !IsSpawned || !Running.Value || permutation == null) return;
-            if (TimeLeft <= 0) { Finish(false); return; }
+            if (PracticeComplete)return;
+            if (!Practice.Value && TimeLeft <= 0) { Finish(false); return; }
             if (!Unlocked.Value || valveIndex < 0 || valveIndex >= permutation.Length) return;
             ulong sender = rpc.Receive.SenderClientId;
             if (!NetworkManager.ConnectedClients.TryGetValue(sender, out var client)) return;
@@ -241,6 +281,12 @@ namespace Semicolon.Games.Puzzle
 
             Revision.Value++;
             if(Mission==0 && valveIndex!=permutation[CurrentLeakSector.Value]) { Error(); return; }
+            if(Practice.Value)
+            {
+                Unlocked.Value=false;
+                PracticeEnd.Value=NetworkManager.ServerTime.Time+3;
+                return;
+            }
             if(Mission==1)
             {
                 if(valveIndex!=sequence[Progress.Value]) {Progress.Value=0;Error();return;}
@@ -266,7 +312,7 @@ namespace Semicolon.Games.Puzzle
         void Error()
         {
             Mistakes.Value++;
-            if(Mistakes.Value>=maxMistakes)Finish(false);
+            if(!Practice.Value && Mistakes.Value>=maxMistakes)Finish(false);
         }
 
         // The seated client aligns its tracking origin with the fixed server console.
@@ -279,10 +325,11 @@ namespace Semicolon.Games.Puzzle
         private void Update()
         {
             if (!IsSpawned) return;
-            if (IsServer && Running.Value && (TimeLeft <= 0f || (!Solo && NetworkManager.ConnectedClientsIds.Count != 2))) Finish(false);
+            if (IsServer && Running.Value && ((!Practice.Value && TimeLeft <= 0f) || (!Solo && NetworkManager.ConnectedClientsIds.Count != 2))) Finish(false);
             if (IsHost)
             {
                 if(Briefing) ReadyTick();
+                else if(Practice.Value && Running.Value)PracticeTick();
                 DebugKeys();
             }
         }
