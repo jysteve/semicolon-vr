@@ -115,7 +115,7 @@ namespace Semicolon.Games.Puzzle
 
         CharacterController runner;
         Vector3 lastStep;
-        float sprint, normalFov, stepPhase;
+        float sprint, normalFov, stepPhase, previousMinMove;
         AudioSource boots;
         AudioClip footfall;
         Vector3 gait;
@@ -157,7 +157,7 @@ namespace Semicolon.Games.Puzzle
             float duration=fast?game.sprintAcceleration:game.sprintDeceleration;
             sprint=active?Mathf.MoveTowards(sprint,fast?1:0,dt/Mathf.Max(.01f,duration)):0;
             // Reuse the horizontal step that Core already resolved against the deck.
-            if(moving && sprint>0)runner.Move(stride*(Mathf.Max(1,game.sprintMultiplier)-1)*sprint);
+            if(moving && sprint>0)runner.Move(stride*(Mathf.Max(1,game.sprintMultiplier)-1)*sprint+Vector3.down*.002f);
             float distance=Vector3.ProjectOnPlane(runner.transform.position-lastStep,Vector3.up).magnitude;
             lastStep=runner.transform.position;
             view.fieldOfView=normalFov+7*sprint;
@@ -202,6 +202,9 @@ namespace Semicolon.Games.Puzzle
                 normalFov=view.fieldOfView;
                 BootSound();
                 runner=pc.GetComponent<CharacterController>();
+                // Very small vertical steps must still report contact on high-refresh PCs.
+                previousMinMove=runner.minMoveDistance;
+                runner.minMoveDistance=0;
                 var motor = pc.GetComponent<CharacterController>();
                 motor.enabled = false;
                 pc.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
@@ -307,6 +310,7 @@ namespace Semicolon.Games.Puzzle
 
         void OnDestroy()
         {
+            if(runner)runner.minMoveDistance=previousMinMove;
             if(view){view.transform.localPosition=rest;view.fieldOfView=normalFov;}
             if (restoreSession && session) session.enabled=true;
             if(paused) paused.enabled=true;

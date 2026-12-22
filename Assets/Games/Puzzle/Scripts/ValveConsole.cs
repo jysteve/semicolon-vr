@@ -206,6 +206,8 @@ namespace Semicolon.Games.Puzzle
             light = Paint(Color.white);
             cyan = Paint(PuzzleStyle.Cyan);
             var glass=new Material(Resources.Load<Shader>("PuzzleGlass"));
+            // The backing must draw before every transparent text mesh, even at an angle.
+            glass.renderQueue=(int)UnityEngine.Rendering.RenderQueue.Transparent-10;
             glass.SetColor("_BaseColor",PuzzleStyle.Glass);
             glass.SetColor("_Edge",PuzzleStyle.Edge);
             materials.Add(glass);

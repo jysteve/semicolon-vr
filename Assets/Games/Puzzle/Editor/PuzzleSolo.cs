@@ -169,10 +169,30 @@ namespace Semicolon.Games.Puzzle
             Expect(Physics.Raycast(Vector3.zero, Vector3.down, out var floor, 2f) && floor.collider.name == "Deck", "solid floor");
             foreach (var dir in new[]{Vector3.forward, Vector3.back, Vector3.left, Vector3.right})
                 Expect(Physics.Raycast(Vector3.zero, dir, out var wall, 62f) && (wall.collider.name == "Hull" || (dir==Vector3.forward && wall.collider.GetComponentInParent<BridgeDoor>())), "hull boundary");
+            var walkingCamera=pc.GetComponentInChildren<Camera>();
+            float originalFov=walkingCamera.fieldOfView;
             var start = pc.transform.position;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
             for (int frame = 0; frame < 5; frame++) yield return null;
             Expect(pc.transform.position.z > start.z && pc.transform.position.y > -0.3f, "walk forward");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W,Key.LeftShift));
+            yield return new WaitForSeconds(.55f);
+            float z0=pc.transform.position.z, t0=Time.time;
+            yield return new WaitForSeconds(.48f);
+            float speed=(pc.transform.position.z-z0)/(Time.time-t0);
+            Debug.Log($"[Puzzle] sprint speed {speed:F2} m/s, FOV delta {walkingCamera.fieldOfView-originalFov:F2}");
+            Expect(speed>5.5f && speed<7.3f,"sprint speed");
+            Expect(Mathf.Abs(walkingCamera.fieldOfView-originalFov-7)<.3f,"sprint FOV");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W));
+            yield return new WaitForSeconds(.42f);
+            z0=pc.transform.position.z;
+            t0=Time.time;
+            yield return new WaitForSeconds(.42f);
+            Expect(Mathf.Abs((pc.transform.position.z-z0)/(Time.time-t0)-4)<.5f,"return to walk");
+            Expect(Mathf.Abs(walkingCamera.fieldOfView-originalFov)<.3f,"restore walk FOV");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState());
+            yield return null;
+            pc.GetComponent<CharacterController>().Move(Vector3.back*pc.transform.position.z);
             if(System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
             {
                 InputSystem.QueueStateEvent(keyboard,new KeyboardState());
