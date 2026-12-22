@@ -1,0 +1,461 @@
+using Semicolon.Core;
+using Unity.Netcode;
+using UnityEngine;
+using UnityEngine.InputSystem;
+
+namespace Semicolon.Games.Puzzle
+{
+    public sealed class StationDeck : MonoBehaviour
+    {
+        PuzzleManager game;
+        Camera view;
+        SessionHud session;
+        bool restoreSession;
+        TransitHull hull;
+        public BridgeDoor Door {get; private set;}
+        MissionFinale finale;
+        Font storyFont;
+        public const string Radio="아... 아.. (기계음).. 내부 산소 농도에 문제가 생겼다.\n달까지 비상착륙할 수 있도록 ㅊ.. 초;ㅣㅅㅓㄴ을.. (치직)";
+        public static string Transmission(float elapsed) =>
+            Radio.Substring(0,Mathf.Clamp((int)(elapsed*11),0,Radio.Length));
+        CoopPlayer paused;
+        GUIStyle text;
+        AudioSource alarm, gas;
+        AudioClip beep, hiss;
+        LineRenderer[] jets;
+        Material vapor;
+        float nextTone;
+        int lastCue=-1;
+        PuzzleResult observed;
+        void SoundCue()
+        {
+            if(observed!=game.Result.Value)
+            {
+                observed=game.Result.Value;
+                lastCue=-1;
+                alarm.Stop();
+            }
+            if(observed==PuzzleResult.None)return;
+            bool win=observed==PuzzleResult.Won;
+            float t=finale.Age;
+            int cue=win?(t<.35f?0:t<2?1:t<11.6f?2:t<12?3:4):
+                (t<4.4f?(int)(t/.66f):t<8?7:t<8.38f?8:t<8.76f?9:10);
+            if(cue==lastCue)return;
+            lastCue=cue;
+            if(!win && cue==7)return;
+            alarm.pitch=win?new[]{.74f,1f,1.27f,.82f,1.23f}[cue]:cue<7?1.24f-cue*.082f:1.45f;
+            alarm.PlayOneShot(beep);
+        }
+
+        public bool Ready => view && hull;
+        public int AlertSector { get; private set; } = -1;
+        public bool Located { get; private set; }
+        public int Site => AlertSector>=0 && game.Solved.Value==game.Target-1 ? 4 : AlertSector;
+        Vector3 rest;
+        float shakeUntil;
+        const float ShockDuration=.68f;
+        DeckEquipment equipment;
+        float Flash => Mathf.Clamp01((shakeUntil-Time.unscaledTime)/ShockDuration);
+        float Offset => TransitHull.Bay(Site)-view.transform.position.z;
+
+        void Awake()
+        {
+            game=GetComponent<PuzzleManager>();
+            var root=new GameObject("Transit deck 07");
+            root.transform.SetParent(transform,false);
+            root.transform.localScale=new Vector3(TransitHull.Width,1,1);
+            hull=root.AddComponent<TransitHull>();
+            Door=gameObject.AddComponent<BridgeDoor>();
+            finale=gameObject.AddComponent<MissionFinale>();
+            storyFont=PuzzleStyle.Face;
+            equipment=gameObject.AddComponent<DeckEquipment>();
+            alarm=root.AddComponent<AudioSource>();
+            gas=new GameObject("Leak").AddComponent<AudioSource>();
+            gas.transform.SetParent(root.transform,false);
+            gas.spatialBlend=1;
+            gas.minDistance=2;
+            gas.loop=true;
+            gas.volume=.19f;
+            alarm.volume=.17f;
+            var samples=new float[24000];
+            var random=new System.Random(21);
+            float prev=0;
+            for(int i=0;i<samples.Length;i++)
+            {
+                float noise=(float)random.NextDouble()-.5f;
+                samples[i]=noise-prev;
+                prev=noise;
+            }
+            hiss=AudioClip.Create("Oxygen vent",samples.Length,1,24000,false);
+            hiss.SetData(samples,0);
+            gas.clip=hiss;
+            samples=new float[4800];
+            for(int i=0;i<samples.Length;i++)
+            {
+                float t=i/24000f;
+                samples[i]=Mathf.Sin(Mathf.PI*i/samples.Length)*(.48f*Mathf.Sin(2*Mathf.PI*570*t)+.18f*Mathf.Sin(2*Mathf.PI*855*t));
+            }
+            beep=AudioClip.Create("Pressure alarm",samples.Length,1,24000,false);
+            beep.SetData(samples,0);
+            vapor=new Material(Resources.Load<Material>("QuestPanelBase"));
+            vapor.SetColor("_BaseColor",new Color(.65f,.91f,1));
+            jets=new LineRenderer[24];
+            for(int i=0;i<jets.Length;i++)
+            {
+                var l=new GameObject("Vapor").AddComponent<LineRenderer>();
+                l.transform.SetParent(gas.transform,false);
+                l.sharedMaterial=vapor;
+                l.useWorldSpace=false;
+                l.positionCount=2;
+                l.startWidth=.014f; l.endWidth=.002f;
+                jets[i]=l;
+            }
+            gas.gameObject.SetActive(false);
+        }
+
+        int roundSeed;
+        bool inBriefing;
+        void LateUpdate()
+        {
+            if (!game.IsSpawned || !game.IsHost) return;
+            if (!view)
+            {
+                var local = NetworkManager.Singleton.LocalClient?.PlayerObject;
+                if (!local || !local.TryGetComponent<CoopPlayer>(out var pc) || !pc.IsOwner) return;
+                view = pc.GetComponentInChildren<Camera>();
+                if (!view) return;
+                rest=view.transform.localPosition;
+                var motor = pc.GetComponent<CharacterController>();
+                motor.enabled = false;
+                pc.transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
+                view.transform.localRotation = Quaternion.identity;
+                motor.enabled = true;
+                foreach (var camera in Camera.allCameras)
+                    if (camera != view && camera.gameObject.scene == gameObject.scene && camera.CompareTag("MainCamera"))
+                        camera.gameObject.SetActive(false);
+                session = FindAnyObjectByType<SessionHud>();
+                restoreSession = session && session.enabled;
+                if (session) session.enabled = false;
+            }
+            if((game.Briefing && !inBriefing) || (game.Running.Value && roundSeed!=game.Seed.Value))
+            {
+                var controller=view.GetComponentInParent<CharacterController>();
+                controller.enabled=false;
+                controller.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
+                controller.enabled=true;
+                view.transform.localRotation=Quaternion.identity;
+                Located=false;
+                if(game.Running.Value)roundSeed=game.Seed.Value;
+            }
+            inBriefing=game.Briefing;
+            if(game.Briefing && !paused && view.gameObject.activeInHierarchy)
+            {
+                paused=view.GetComponentInParent<CoopPlayer>();
+                if(paused) paused.enabled=false;
+            }
+            if(!game.Briefing && paused){paused.enabled=true;paused=null;}
+            bool preview=game.TryGetComponent<ValveConsole>(out var soloBoard) && soloBoard.Visible;
+            Door.Tick(view.transform.position,!preview && !game.Briefing && game.Result.Value==PuzzleResult.None);
+            finale.Tick(game.Result.Value,view);
+            hull.Cruise(game.Running.Value,game.Result.Value==PuzzleResult.None);
+            int next=game.Running.Value?game.CurrentLeakSector.Value:-1;
+            if(next!=AlertSector)
+            {
+                if(next>=0 && AlertSector<0)
+                {
+                    shakeUntil=Time.unscaledTime+ShockDuration;
+                    equipment.Strike(view.GetComponentInParent<CharacterController>());
+                }
+                hull.LifeSupport(next>=0 && game.Mission==0);
+                AlertSector=next;
+                Located=false;
+                nextTone=0;
+                gas.gameObject.SetActive(next>=0 && game.Mission==0);
+                if(next>=0)
+                {
+                    gas.transform.localPosition=TransitHull.Leak(Site);
+                    if(game.Mission==0)gas.Play();
+                }
+                else { alarm.Stop(); hull.Signal(-1,0); }
+            }
+            SoundCue();
+            float left=Flash;
+            float phase=(ShockDuration-left*ShockDuration)*42;
+            view.transform.localPosition=rest+left*left*new Vector3(.066f*Mathf.Sin(phase),.046f*Mathf.Sin(phase*1.37f),.028f*Mathf.Sin(phase*.73f));
+            if(next<0)
+            {
+                view.transform.localPosition+=finale.Impact;
+                if(game.Result.Value==PuzzleResult.Lost && finale.Age<5)
+                {
+                    hull.Power(.18f);
+                    if(!gas.gameObject.activeSelf){gas.gameObject.SetActive(true);gas.Play();}
+                    gas.volume=.25f*Mathf.Clamp01((5-finale.Age)/1.8f);
+                }
+                else
+                {
+                    gas.gameObject.SetActive(false);
+                    gas.volume=.19f;
+                    hull.Power(1f);
+                }
+                return;
+            }
+            float age=ShockDuration*(1-Flash);
+            hull.Power(age<.3f ? .22f : .72f);
+            Located |= Mathf.Abs(Offset)<=2.65f;
+            if(Located && !game.Unlocked.Value) game.UnlockAt(next);
+            bool urgent=game.TimeLeft<=10;
+            if(Time.time>=nextTone)
+            {
+                alarm.pitch=urgent?1.25f:1;
+                alarm.PlayOneShot(beep);
+                nextTone=Time.time+(urgent?.78f:2.1f);
+            }
+            float pulse=.68f+.31f*Mathf.Sin(Time.time*(urgent?6:3.4f));
+            hull.Signal(Site,pulse);
+            for(int i=0;i<jets.Length;i++)
+            {
+                float t=Mathf.Repeat(Time.time*1.45f+i*.318f,1);
+                var dir=new Vector3(-TransitHull.Side(Site)*(Site==4?2.5f:1.35f),.38f*Mathf.Cos(i*8)-.26f,.41f*Mathf.Sin(i*4));
+                jets[i].SetPosition(0,dir*t);
+                jets[i].SetPosition(1,dir*(t+.125f));
+            }
+        }
+
+        void OnDestroy()
+        {
+            if(view) view.transform.localPosition=rest;
+            if (restoreSession && session) session.enabled=true;
+            if(paused) paused.enabled=true;
+            if(hull) Destroy(hull.gameObject);
+            if(vapor) Destroy(vapor);
+            if(beep) Destroy(beep);
+            if(hiss) Destroy(hiss);
+        }
+
+        static Color Cyan=>PuzzleStyle.Cyan;
+        static Color Red=>PuzzleStyle.Danger;
+        static Color Dark=>PuzzleStyle.Panel;
+        static void Fill(Rect rect,Color color)
+        {
+            var old=GUI.color;
+            GUI.color=color;
+            GUI.DrawTexture(rect,Texture2D.whiteTexture);
+            GUI.color=old;
+        }
+
+        void Label(Rect rect,string value,int size,Color color)
+        {
+            text.fontSize=size;
+            text.normal.textColor=color;
+            GUI.Label(rect,value,text);
+        }
+
+        public static Vector2 MapPoint(Vector3 p)
+        {
+            float y=Mathf.Clamp((18-p.z)*4.1f,-83,83);
+            float limit=y < -67 ? 22:8;
+            return new Vector2(Mathf.Clamp(p.x*4.3f,-limit,limit),y);
+        }
+
+        void Map(float w,float h)
+        {
+            float x=w-73,y=h*.5f;
+            PuzzleStyle.Card(new(x-55,y-127,110,254),Dark);
+            Label(new(x-52,y-124,104,18),"선실 07",13,Cyan);
+            Fill(new(x-16,y-88,32,182),new Color(.11f,.21f,.29f));
+            Fill(new(x-31,y-88,62,30),Site==4?new Color(.58f,.13f,.06f):new Color(.16f,.27f,.35f));
+            Label(new(x-30,y-105,60,16),"조종실",14,Site==4?Red:Cyan);
+            for(int k=0;k<4;k++)
+            {
+                int side=TransitHull.Side(k);
+                float z=y+(18-TransitHull.Bay(k))*4.1f;
+                bool hot=k==Site;
+                Fill(new(x+side*20-4,z-9,8,18),hot?Red:Cyan);
+                Label(new(x+side*38-14,z-11,28,22),hot?"!":game.SectorCode(k),hot?19:13,hot?Red:PuzzleStyle.Cream);
+                if(hot) Fill(new(x-16,z-9,32,18),new Color(1,.24f,.06f,.32f));
+            }
+            // The arrow stays inside a 7-unit circle in map space even under GUI scaling.
+            var here=new Vector2(x,y)+MapPoint(view.transform.position);
+            var f=view.transform.forward;
+            var dir=new Vector2(f.x,-f.z).normalized;
+            var right=new Vector2(-dir.y,dir.x);
+            for(int i=0;i<=9;i++)
+                for(int j=-i/2;j<=i/2;j++)
+                {
+                    var p=here+dir*(5-i)+right*j;
+                    Fill(new(p.x-.7f,p.y-.7f,1.5f,1.5f),PuzzleStyle.Cream);
+                }
+            Label(new(x-50,y+98,100,21),AlertSector<0?"대기 중":$"{Mathf.Abs(Offset):0.0} m",14,AlertSector<0?Cyan:Red);
+        }
+
+        void TypeBriefing(float mid,float h)
+        {
+
+            text.font=storyFont;
+            float y=h*.5f;
+            if(!game.Instructions)
+            {
+                float top=h-220;
+                PuzzleStyle.Card(new(mid-433,top,866,164),PuzzleStyle.Cream,28);
+                Label(new(mid-400,top+13,202,32),"달 기지  /  긴급 교신",21,Dark);
+                Label(new(mid-418,top+52,836,87),Transmission(game.BriefingTime),26,Dark);
+                for(int j=0;j<18;j++)Fill(new(mid-334+j,top+159+j,36-2*j,2),PuzzleStyle.Cream);
+                text.font=storyFont;
+                return;
+            }
+            Fill(new(0,0,mid*2,h),new Color(.02f,.035f,.08f,.81f));
+            Label(new(mid-420,y-294,840,52),"두 사람이 함께 비상 착륙을 준비한다",33,PuzzleStyle.Cream);
+            for(int role=0;role<2;role++)
+            {
+                bool pc=role==0;
+                float x=mid+(pc?-240:240);
+                bool ready=(pc?game.PcReady.Value:game.VrReady.Value)>=1;
+                PuzzleStyle.Card(new(x-229,y-220,458,228),PuzzleStyle.Cream,26);
+                Label(new(x-207,y-204,222,40),pc?"PC  ·  현장 탐색":"Quest  ·  장치 조작",26,Dark);
+                PuzzleStyle.Card(new(x+48,y-204,151,40),ready?PuzzleStyle.Success:PuzzleStyle.Ink,15);
+                Label(new(x+48,y-204,151,40),ready?"준비 완료":"준비 중",21,ready?Dark:PuzzleStyle.Cream);
+                for(int k=0;k<3;k++)
+                {
+                    float row=y-146+46*k;
+                    PuzzleStyle.Card(new(x-202,row,106,37),Dark,13);
+                    string key=pc?(k==0?"WASD":k==1?"E":"Enter"):(k==0?"조준":k==1?"집기":"길게");
+                    string action=pc?(k==0?"표시된 장치로 이동한다.":k==1?"조종실 문을 연다.":"길게 눌러 준비한다."):
+                        (k==0?"단서에 맞는 장치를 겨눈다.":k==1?"집거나 트리거를 누른다.":"집기나 트리거를 유지한다.");
+                    Label(new(x-202,row,106,37),key,20,PuzzleStyle.Focus);
+                    Label(new(x-90,row,295,37),action,21,Dark);
+                }
+            }
+            Label(new(mid-480,y+21,960,40),"PC가 단서를 읽고 Quest가 입력한다. 50초 안에 세 곳을 복구한다. 세 번 틀리면 실패한다.",20,Cyan);
+            for(int side=0;side<2;side++)
+            {
+                float amount=side==0?game.PcReady.Value:game.VrReady.Value;
+                for(int i=0;i<90;i++)
+                {
+                    float a=i*Mathf.PI/90;
+                    Fill(new(mid+(side==0?-1:1)*Mathf.Sin(a)*73-2,y+143-Mathf.Cos(a)*73-2,4,4),
+                        i<amount*90?(side==0?Cyan:new Color(1,.7f,.24f)):new Color(.2f,.24f,.3f));
+                }
+            }
+            Label(new(mid-67,y+120,134,46),"길게 눌러 시작",19,PuzzleStyle.Cream);
+            Label(new(mid-320,y+230,640,36),game.SoloTest?"Enter를 길게 누르면 시작한다.":"두 사람이 준비되면 시작한다.",19,PuzzleStyle.Cream);
+            text.font=storyFont;
+        }
+
+        static void Star(float x,float y,bool lit)
+        {
+            // Scan convert a five-point star using two intersections per arm.
+            Color c=lit?PuzzleStyle.Focus:new Color(.28f,.34f,.46f);
+            for(int row=-21;row<=17;row++)
+            {
+                float width=row< -6?(row+22)*.41f:row<3?21-(row+6)*1.07f:11.4f+(row-3)*.19f;
+                float gap=Mathf.Max(0,(row-10)*1.85f);
+                Fill(new(x-width,y+row,width-gap,1.2f),c);
+                Fill(new(x+gap,y+row,width-gap,1.2f),c);
+            }
+        }
+
+        static void Warning(float w,float h,float amount)
+        {
+            float strength=amount*(.32f+.12f*Mathf.Sin(Time.unscaledTime*7));
+            for(int i=0;i<16;i++)
+            {
+                var tint=Red;
+                tint.a=strength*Mathf.Pow(1-i/16f,2);
+                Fill(new(i*4,0,4,h),tint);
+                Fill(new(w-4-i*4,0,4,h),tint);
+                Fill(new(0,i*3,w,3),tint);
+                Fill(new(0,h-3-i*3,w,3),tint);
+            }
+        }
+
+        void OnGUI()
+        {
+            if(!Ready || !game.IsSpawned || !game.IsHost || Event.current.type!=EventType.Repaint) return;
+            if(game.TryGetComponent<ValveConsole>(out var console) && console.Visible) return;
+            text ??= new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,font=storyFont,fontStyle=FontStyle.Normal,padding=new RectOffset()};
+            float scale=Mathf.Min(Screen.width/1100f,Screen.height/640f);
+            if(scale<=0) return;
+            float w=Screen.width/scale,h=Screen.height/scale,mid=w/2;
+            var old=GUI.matrix;
+            GUI.matrix=Matrix4x4.Scale(new Vector3(scale,scale,1));
+            if(game.Briefing){TypeBriefing(mid,h);GUI.matrix=old;return;}
+            if(game.Result.Value!=PuzzleResult.None)
+            {
+                bool won=game.Result.Value==PuzzleResult.Won;
+                float t=finale.Age;
+                float fade=Mathf.Clamp01(1-Mathf.Abs(t-MissionFinale.Cut)/.68f);
+                if(!won && t<MissionFinale.Cut)
+                    Warning(w,h,1);
+                Fill(new(0,0,w,h),new Color(0,0,0,fade));
+                string line=won?
+                    t<5?"산소 공급 정상. 착륙을 허가한다.":t<11.6f?"달 표면 접근 중":"달 기지 도착  ·  전원 생존":
+                    t<5?"착륙 중지. 비상 산소로 전환한다.":t<11.6f?"상승 중  ·  구조 신호 송신":"구조 신호 수신 완료  ·  구조 대기 중";
+                text.font=storyFont;
+                if(t>=11.6f)
+                {
+                    PuzzleStyle.Card(new(mid-341,h-236,682,215),Dark,26);
+                    Label(new(mid-328,h-227,656,48),won?"달 착륙 성공":"착륙 중단  ·  구조 대기",33,won?PuzzleStyle.Success:Red);
+                    for(int n=0;n<3;n++) Star(mid+(n-1)*57,h-154,n<game.Stars);
+                    Label(new(mid-316,h-126,632,40),$"남은 시간  {game.RemainingSeconds.Value}초       실수  {game.Mistakes.Value}회",24,PuzzleStyle.Cream);
+                    PuzzleStyle.Card(new(mid-140,h-84,280,52),PuzzleStyle.Focus,18);
+                    Label(new(mid-140,h-84,280,52),"R로 다시",29,Dark);
+                    GUI.matrix=old;
+                    return;
+                }
+                PuzzleStyle.Card(new(mid-435,h-133,870,88),Dark);
+                Label(new(mid-428,h-127,856,44),line,23,t<14.8f?PuzzleStyle.Cream:won?Cyan:Red);
+                Label(new(mid-415,h-82,830,25),t>=11.6f?"R을 누르면 새 임무를 시작한다.":won?"비상 착륙 절차":"착륙 중단 절차",16,won?Cyan:Red);
+                text.font=storyFont;
+                GUI.matrix=old;
+                return;
+            }
+            if(Door.Prompt!=null) {
+                PuzzleStyle.Card(new(mid-123,h*.62f,246,40),Dark);
+                Label(new(mid-123,h*.62f,246,40),Door.Prompt,17,Cyan);
+            }
+            if(Flash>0)
+                GUI.matrix*=Matrix4x4.Translate(new Vector3(Flash*3*Mathf.Sin(35*Time.time),Flash*2*Mathf.Cos(27*Time.time),0));
+            Map(w,h);
+            bool running=AlertSector>=0;
+            int seconds=Mathf.CeilToInt(game.TimeLeft);
+            bool lost=game.Result.Value==PuzzleResult.Lost;
+            Color accent=running?PuzzleStyle.Focus:Cyan;
+            if(running)Warning(w,h,Mathf.Max(Flash,seconds<=10?.92f:.28f));
+            PuzzleStyle.Card(new(mid-278,22,556,72),Dark);
+
+            int mode=game.Mission;
+            Label(new(mid-266,27,118,23),mode==0?"산소":mode==1?"전력":"항로",18,Cyan);
+            Label(new(mid-266,48,118,38),running?$"0{mode+1}":"--",25,accent);
+            string status=running?(Located?(mode==0?game.SectorCode(AlertSector):mode==1?game.SequenceText:"항로 설정"):
+                (Offset*view.transform.forward.z<0?"뒤로 돌아간다":Site==4?"조종실":"장치 찾기")):
+                lost?"산소 LOST":game.Result.Value==PuzzleResult.Won?"복구 완료":"시작 대기";
+            Label(new(mid-146,28,292,58),status,Located?43:29,accent);
+            Label(new(mid+149,27,122,23),"남은 시간",18,Cyan);
+            Label(new(mid+149,48,122,38),running?$"{seconds/60:00}:{seconds%60:00}":"--:--",30,running&&seconds<=10?Red:PuzzleStyle.Cream);
+            PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);
+            Label(new(mid-306,h-85,306,28),$"복구   {game.Solved.Value} / {game.Target}",17,Cyan);
+            Label(new(mid,h-85,306,28),$"실수   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);
+            string hint=!running?"R  시작       WASD  이동       마우스  시점 전환":"미니맵의 느낌표까지 이동한다.";
+            if(running && Located)
+            {
+                if(mode==2)
+                {
+                    PuzzleStyle.Card(new(mid-207,110,414,342),Dark);
+                    for(int i=0;i<9;i++)
+                    {
+                        var tile=new Rect(mid-126+(i%3)*84,124+i/3*84,84,84);
+                        GUI.DrawTextureWithTexCoords(tile,RouteSymbols.Atlas,RouteSymbols.UV(RouteSymbols.Kind(game,i,true)));
+                    }
+                    Label(new(mid-201,378,402,29),"위험 칸을 피해 깃발까지 이동한다.",21,PuzzleStyle.Cream);
+                    Label(new(mid-201,408,402,31),game.SoloTest?"1 왼쪽    2 위    3 아래    4 오른쪽":"Quest에 한 칸씩 방향을 알려 준다.",19,Cyan);
+                }
+                hint=mode==0?"상대에게 구획 코드를 알려 준다.":mode==1?$"왼쪽부터 차례로 읽는다.     /     {game.Progress.Value} / 3":"안전한 방향을 한 칸씩 알려 준다.";
+                if(game.SoloTest)hint+="     Tab  장치 보기";
+            }
+            if(game.SoloTest && Located && running && Keyboard.current?.hKey.isPressed==true)
+                hint=$"다음 입력 {game.PracticeHint}";
+            Label(new(mid-320,h-55,640,28),hint,20,PuzzleStyle.Cream);
+            GUI.matrix=old;
+        }
+    }
+}
