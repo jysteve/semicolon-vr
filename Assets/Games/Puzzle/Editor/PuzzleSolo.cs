@@ -405,7 +405,7 @@ namespace Semicolon.Games.Puzzle
             {
                 yield return new WaitForSeconds(6.3f);
                 yield return Capture(Camera.allCameras.Single(),"warp");
-                yield return new WaitForSeconds(3);
+                yield return new WaitForSeconds(10);
                 yield return Capture(Camera.allCameras.Single(),"descent");
                 yield return new WaitForSeconds(2.7f);
                 Expect(Camera.allCameras.Single().name=="Mission camera","lunar camera");
@@ -434,8 +434,8 @@ namespace Semicolon.Games.Puzzle
                 yield return new WaitForSeconds(6);
                 Expect(Camera.allCameras.Single().name=="Mission camera","abort camera");
                 yield return Capture(Camera.allCameras.Single(),"abort");
-                yield return new WaitForSeconds(6.9f);
-                Expect(m.GetComponent<MissionFinale>().Age>=14.8f && m.Result.Value==PuzzleResult.Lost,"rescue waiting");
+                yield return new WaitForSeconds(11.1f);
+                Expect(m.GetComponent<MissionFinale>().Age>=MissionFinale.End && m.Result.Value==PuzzleResult.Lost,"rescue waiting");
                 yield return Capture(Camera.allCameras.Single(),"rescue");
             }
             m.StartRound();

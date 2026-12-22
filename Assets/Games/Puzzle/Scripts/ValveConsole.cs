@@ -32,9 +32,9 @@ namespace Semicolon.Games.Puzzle
         string ResultStatus()
         {
             float t=Time.time-resultTime;
-            if(t>=11.6f)return PuzzleCopy.Score(game);
-            if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<11.6f?"착륙 중":"달 착륙 완료";
-            return t<5?"기압 위험":t<8?"착륙 중지":t<11.6f?"구조 신호 송신":"구조 대기";
+            if(t>=MissionFinale.End)return PuzzleCopy.Score(game);
+            if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<MissionFinale.Approach?"달 궤도 진입 중":"착륙 중";
+            return t<5?"기압 위험":t<MissionFinale.Approach?"자세 제어 상실":"구조 신호 송신";
         }
         readonly Transform[] caps=new Transform[4];
         readonly TextMesh[] legends=new TextMesh[4];
@@ -475,7 +475,7 @@ namespace Semicolon.Games.Puzzle
                 status.characterSize=.042f*.18f;
                 footer.characterSize=.035f*.18f;
             }
-            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=11.6f?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
+            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
             {

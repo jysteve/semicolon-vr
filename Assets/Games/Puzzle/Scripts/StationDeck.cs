@@ -38,8 +38,8 @@ namespace Semicolon.Games.Puzzle
             if(observed==PuzzleResult.None)return;
             bool win=observed==PuzzleResult.Won;
             float t=finale.Age;
-            int cue=win?(t<.35f?0:t<2?1:t<11.6f?2:t<12?3:4):
-                (t<4.4f?(int)(t/.66f):t<8?7:t<8.38f?8:t<8.76f?9:10);
+            int cue=win?(t<.35f?0:t<2?1:t<MissionFinale.End?2:t<MissionFinale.End+.4f?3:4):
+                (t<4.4f?(int)(t/.66f):t<12?7:t<12.38f?8:t<12.76f?9:10);
             if(cue==lastCue)return;
             lastCue=cue;
             if(!win && cue==7)return;
@@ -474,17 +474,18 @@ namespace Semicolon.Games.Puzzle
                 bool won=game.Result.Value==PuzzleResult.Won;
                 float t=finale.Age;
                 float fade=Mathf.Clamp01(1-Mathf.Abs(t-MissionFinale.Cut)/.68f);
+                if(won)fade=Mathf.Max(fade,Mathf.Clamp01(1-Mathf.Abs(t-MissionFinale.Approach)/.42f));
                 if(!won && t<MissionFinale.Cut)
                     Warning(w,h,1);
                 Fill(new(0,0,w,h),new Color(0,0,0,fade));
                 string line=won?
-                    t<5?PuzzleCopy.Clear:t<11.6f?"달 표면에 접근합니다.":PuzzleCopy.Win:
-                    t<5?PuzzleCopy.Fail:t<11.6f?"비상 상승 후 구조를 기다립니다.":"구조 신호 수신 완료  ·  구조 대기 중";
+                    t<MissionFinale.Cut?PuzzleCopy.Clear:t<MissionFinale.Approach?"항로가 고정되었습니다. 달 궤도로 진입합니다.":"추진을 멈추고 착륙합니다.":
+                    t<MissionFinale.Cut?"선내 기압이 떨어집니다. 착륙을 중지합니다.":t<MissionFinale.Approach?"자세 제어에 실패했습니다.":"추진기가 정지했습니다. 구조 신호를 송신합니다.";
                 text.font=storyFont;
-                if(t>=11.6f)
+                if(t>=MissionFinale.End)
                 {
                     PuzzleStyle.Card(new(mid-341,h-236,682,215),Dark,26);
-                    float settle=Mathf.Clamp01((t-11.6f)/.36f);
+                    float settle=Mathf.Clamp01((t-MissionFinale.End)/.36f);
                     Label(new(mid-328,h-227+6*(1-settle),656,48),won?PuzzleCopy.Win:PuzzleCopy.Fail,won?28:23,won?PuzzleStyle.Success:Red);
                     for(int n=0;n<3;n++) Star(mid+(n-1)*57,h-154,n<game.Stars);
                     Label(new(mid-330,h-130,660,46),PuzzleCopy.Score(game),28,PuzzleStyle.Cream);
@@ -495,7 +496,7 @@ namespace Semicolon.Games.Puzzle
                 }
                 PuzzleStyle.Card(new(mid-435,h-133,870,88),Dark);
                 Label(new(mid-428,h-127,856,44),line,23,t<14.8f?PuzzleStyle.Cream:won?Cyan:Red);
-                Label(new(mid-415,h-82,830,25),t>=11.6f?"R을 누르면 새 임무를 시작한다.":won?"비상 착륙 절차":"착륙 중단 절차",16,won?Cyan:Red);
+                Label(new(mid-415,h-82,830,25),t>=MissionFinale.End?"R을 누르면 새 임무를 시작한다.":won?"비상 착륙 절차":"착륙 중단 절차",16,won?Cyan:Red);
                 text.font=storyFont;
                 GUI.matrix=old;
                 return;

@@ -97,6 +97,25 @@ Shader "Puzzle/OrbitView"
       streak*=exp(-90*pow(abs(frac(spoke)-.5),2))*smoothstep(.055,.29,radial);
       sky+=_Warp*(float3(.025,.095,.24)+streak*lerp(float3(.1,.4,1),float3(.8,1,1),h)*3);
     }
+    if(_Ending>1.5)
+    {
+      // In pursuit view the engine nozzles face the camera; the nose points down -Z.
+      float progress=saturate(_Approach);
+      float miss=saturate(-_Approach);
+      float3 axis=normalize(float3(-.22-.84*miss,.072-.15*progress,-1));
+      float radius=.053+.58*pow(progress,3);
+      float3 offset=r-axis;
+      float dist=length(offset);
+      sky+=float3(.14,.23,.39)*exp(-120*abs(dist-radius));
+      if(dist<radius)
+      {
+        float3 n=normalize(offset-axis*sqrt(max(0,radius*radius-dist*dist)));
+        float key=saturate(dot(n,normalize(float3(.86,.34,.46))));
+        float mineral=.28+.55*fbm(n*7)+.16*noise(n*135);
+        sky=float3(.87,.91,1)*mineral*(.024+key);
+      }
+      return half4(sky,1);
+    }
     if(_Ending>.5)
     {
       if(r.y<-.085)

@@ -15,7 +15,7 @@ namespace Semicolon.Games.Puzzle
             rush=gameObject.AddComponent<AudioSource>();
             rush.playOnAwake=false;
             const int rate=24000;
-            var data=new float[rate*3];
+            var data=new float[rate*7];
             var noise=new System.Random(451);
             float low=0,phase=0;
             for(int i=0;i<data.Length;i++)
@@ -25,7 +25,7 @@ namespace Semicolon.Games.Puzzle
                 float u=Mathf.Repeat(t,.8f)/.8f;
                 phase+=(75+440*u*u)*Mathf.PI*2/rate;
                 float envelope=Mathf.Sin(u*Mathf.PI);
-                data[i]=(.52f*low+.065f*Mathf.Sin(phase))*envelope*envelope*Mathf.Clamp01((3-t)*2);
+                data[i]=(.52f*low+.065f*Mathf.Sin(phase))*(.23f+.77f*envelope*envelope)*Mathf.Clamp01((7-t)*.7f);
             }
             sweep=AudioClip.Create("Drive pulses",data.Length,1,rate,false);
             sweep.SetData(data,0);
@@ -34,7 +34,9 @@ namespace Semicolon.Games.Puzzle
         readonly System.Collections.Generic.Dictionary<string,Material> paints=new();
         PuzzleResult last;
         float start;
-        public const float Cut=5f;
+        public const float Cut=5f, Approach=Cut+7f, End=Approach+6.6f;
+        Transform dome;
+        readonly Transform[] exhaust=new Transform[2];
         public float Age=>Time.time-start;
         public static Vector3 Turbulence(float t,float seed)
         {
@@ -66,7 +68,7 @@ namespace Semicolon.Games.Puzzle
             shot=new GameObject("Mission camera").AddComponent<Camera>();
             shot.transform.SetParent(stage,false);
             shot.farClipPlane=110;
-            var dome=Piece(stage,PrimitiveType.Cube,Vector3.zero,Vector3.one*100,"000000");
+            dome=Piece(stage,PrimitiveType.Cube,Vector3.zero,Vector3.one*100,"000000");
             sky=new Material(Resources.Load<Shader>("OrbitView"));
             dome.GetComponent<Renderer>().sharedMaterial=sky;
             ship=new GameObject("Lander").transform;
@@ -162,6 +164,12 @@ namespace Semicolon.Games.Puzzle
             plume=Piece(ship,PrimitiveType.Sphere,new(0,-.25f,0),new(.65f,1.8f,.65f),Glow);
             paints["jet"]=new Material(Resources.Load<Shader>("DescentJet"));
             plume.GetComponent<Renderer>().sharedMaterial=paints["jet"];
+            for(int i=0;i<2;i++)
+            {
+                var jet=exhaust[i]=Piece(ship,PrimitiveType.Sphere,Vector3.zero,Vector3.one,Glow);
+                jet.localRotation=Quaternion.Euler(-90,0,0);
+                jet.GetComponent<Renderer>().sharedMaterial=paints["jet"];
+            }
 
         }
         public void Tick(PuzzleResult result,Camera view)
@@ -192,37 +200,72 @@ namespace Semicolon.Games.Puzzle
             player=view;
             view.enabled=false;
             stage.gameObject.SetActive(true);
-            float t=Mathf.Clamp01((Age-Cut)/6.6f);
-            float boost=Mathf.SmoothStep(0,1,(Age-Cut)/.48f)*Mathf.SmoothStep(0,1,(Cut+2.7f-Age)/1.25f);
-            sky.SetFloat("_Warp",boost);
-            shot.fieldOfView=42+boost*19;
+            if(Age<Approach || !won)
+            {
+                Fly(won,Age-Cut);
+                return;
+            }
+            float t=Mathf.Clamp01((Age-Approach)/(End-Approach));
+            dome.localPosition=Vector3.zero;
+            foreach(var jet in exhaust)jet.gameObject.SetActive(false);
+            sky.SetFloat("_Warp",0);
+            shot.fieldOfView=42;
             sky.SetFloat("_Ending",1);
-            sky.SetFloat("_Approach",won?t:1-t);
-            gear.gameObject.SetActive(won);
+            sky.SetFloat("_Approach",t);
+            gear.gameObject.SetActive(true);
             float extension=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.1f,.55f,t));
             gear.localPosition=Vector3.up*(1-extension)*.92f;
             gear.localScale=new Vector3(1,.15f+.85f*extension,1);
-            plume.gameObject.SetActive(won?t<.95f:t<.82f);
-            float burn=won?Mathf.Min(1,7*(1-t)*(1-t)+.25f):Mathf.Clamp01((.83f-t)*4);
-            plume.localScale=new Vector3(.63f*burn,(2.3f+.18f*Mathf.Sin(Time.time*55))*burn,.63f*burn);
+            plume.gameObject.SetActive(t<.95f);
+            float burn=Mathf.Min(1,7*(1-t)*(1-t)+.25f);
+            plume.localScale=new Vector3(.63f*burn,(2.3f+.10f*Mathf.Sin(Time.time*9))*burn,.63f*burn);
             plume.localPosition=new Vector3(0,.47f-plume.localScale.y*.5f,0);
-            if(won)
-            {
-                ship.localPosition=new(0,7*(1-t)*(1-t),0);
-                ship.localRotation=Quaternion.Euler(-7*(1-t),-24+24*t,3*Mathf.Sin(t*6)*(1-t));
-                shot.transform.localPosition=new(-7.6f+1.7f*t,3.2f+6*(1-t),-10.2f);
-                shot.transform.LookAt(ship.position+Vector3.up*1.28f);
-            }
-            else
-            {
-                float lift=Mathf.SmoothStep(0,1,t);
-                ship.localPosition=new(4*lift,1.8f+lift*5,12*lift);
-                ship.localRotation=Quaternion.Euler(9+17*lift,152+24*lift,12*Mathf.Sin(t*5)*(1-t));
-                shot.transform.localPosition=new(-5,3.1f,-10);
-                shot.transform.LookAt(ship.position+Vector3.up*.95f);
-            }
-            ship.localScale=Vector3.one;
+            ship.localPosition=new(0,7*(1-t)*(1-t),0);
+            ship.localRotation=Quaternion.Euler(-7*(1-t),-24+24*t,3*Mathf.Sin(t*6)*(1-t));
+            shot.transform.localPosition=new(-7.6f+1.7f*t,3.2f+6*(1-t),-10.2f);
+            shot.transform.LookAt(ship.position+Vector3.up*1.28f);
         }
+
+        void Fly(bool won,float seconds)
+        {
+            gear.gameObject.SetActive(false);
+            plume.gameObject.SetActive(false);
+            float u=Mathf.Clamp01(seconds/(Approach-Cut));
+            float ramp=Mathf.SmoothStep(0,1,seconds/.95f);
+            float boost=ramp*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.68f,1,u)));
+            float loss=won?0:Mathf.SmoothStep(0,1,seconds/3);
+            float roll=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.2f,6.7f,seconds));
+            float drift=Mathf.Max(0,seconds-6.7f);
+            float tumble=loss*(1-Mathf.SmoothStep(0,1,drift/3));
+            Vector3 rough=Turbulence(seconds*.38f,37)*tumble;
+            float travel=650*(u-Mathf.Sin(u*2*Mathf.PI)*.11f);
+            Vector3 track=new Vector3(0,0,-travel);
+            Vector3 center=track+new Vector3(3.3f*roll,1.4f*roll,0)*loss+rough*.58f;
+            // Rotate about the fuselage, not the base of the landing struts.
+            Vector3 pivot=Vector3.up*1.41f;
+            ship.localRotation=won?Quaternion.identity:Quaternion.Euler(
+                27*rough.y+loss*19,42*rough.x-38*roll,
+                535*roll+rough.z*43+Mathf.Min(drift,12)*5);
+            ship.localPosition=center-ship.localRotation*pivot;
+            for(int i=0;i<2;i++)
+            {
+                float power=boost*(won?1:Mathf.Clamp01(.86f+rough.x*(i==0?1:-1)-.55f*roll));
+                var jet=exhaust[i];
+                jet.gameObject.SetActive(power>.01f);
+                float length=4.1f*power;
+                jet.localScale=new(.55f,length,.55f);
+                jet.localPosition=new(i==0?-1.62f:1.62f,1.42f,3.36f+length*.5f);
+            }
+            Vector3 back=new(4.7f*(1-ramp)+1.35f,2.15f,12.4f+boost*2.6f+loss*Mathf.Min(drift,10));
+            shot.transform.localPosition=track+back;
+            shot.transform.LookAt(stage.TransformPoint(track+(center-track)*.57f+Vector3.up*.54f));
+            shot.fieldOfView=46+boost*17;
+            dome.localPosition=shot.transform.localPosition;
+            sky.SetFloat("_Ending",2);
+            sky.SetFloat("_Warp",boost);
+            sky.SetFloat("_Approach",won?u:-u);
+        }
+
         void OnDestroy()
         {
             if(driver)driver.enabled=true;
