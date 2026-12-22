@@ -143,12 +143,58 @@ namespace Semicolon.Games.Puzzle
         CharacterController runner;
         Vector3 lastStep;
         float sprint, normalFov, stepPhase, previousMinMove;
+        AudioSource thump;
+        AudioClip knock;
+        float nextHit, hitAge=1, push;
+        int hitIndex;
+        Vector3 HullImpact(bool preview)
+        {
+            if(!game.Running.Value || game.Practice.Value || game.FinalSync || game.TimeLeft<6 ||
+                preview || !runner.enabled || !runner.isGrounded)
+            {
+                hitAge=1;
+                return Vector3.zero;
+            }
+            if(hitIndex<3 && Time.time>=nextHit)
+            {
+                hitIndex++;
+                nextHit=Time.time+19+((roundSeed>>8*hitIndex)&7);
+                hitAge=0;
+                push=((roundSeed>>hitIndex)&1)==0?-.105f:.105f;
+                thump.pitch=.91f+hitIndex*.055f;
+                thump.PlayOneShot(knock,.5f);
+            }
+            if(hitAge>=.56f)return Vector3.zero;
+            float previous=hitAge;
+            hitAge+=Time.deltaTime;
+            float amount=Mathf.SmoothStep(0,1,hitAge/.24f)-Mathf.SmoothStep(0,1,previous/.24f);
+            if(amount>0)
+            {
+                runner.Move(new Vector3(push,-.006f,-.055f)*amount);
+                lastStep=runner.transform.position;
+            }
+            float decay=Mathf.Clamp01(1-hitAge/.56f);
+            return game.cameraBob?MissionFinale.Turbulence(hitAge,hitIndex*31)*(.052f*decay*decay):Vector3.zero;
+        }
+
         AudioSource breath, heart;
         AudioClip breathing, heartbeat;
 
         void BuildVitals()
         {
             const int rate=24000;
+            var impact=new float[rate];
+            var rng=new System.Random(166);
+            for(int i=0;i<impact.Length;i++)
+            {
+                float t=i/(float)rate;
+                float bass=Mathf.Sin(305*t+5*(1-Mathf.Exp(-45*t)))*Mathf.Exp(-8*t);
+                float clang=Mathf.Sin(1220*t)*Mathf.Exp(-12*t)+Mathf.Sin(2137*t)*Mathf.Exp(-17*t);
+                impact[i]=Mathf.Min(1,t*350)*(.66f*bass+.11f*clang+.2f*((float)rng.NextDouble()-.5f)*Mathf.Exp(-42*t));
+            }
+            knock=AudioClip.Create("Hull strike",rate,1,rate,false);
+            knock.SetData(impact,0);
+            thump=gameObject.AddComponent<AudioSource>();
             var air=new float[rate*3];
             var beat=new float[rate];
             var noise=new System.Random(1107);
@@ -308,6 +354,9 @@ namespace Semicolon.Games.Puzzle
                 {
                     walked=false;
                     roundSeed=game.Seed.Value;
+                    hitIndex=0;
+                    hitAge=1;
+                    nextHit=Time.time+11+roundSeed%6;
                     hull.RefreshCodes();
                     AlertSector=-1;
                 }
@@ -349,7 +398,7 @@ namespace Semicolon.Games.Puzzle
             SoundCue();
             float left=Flash;
             var jolt=MissionFinale.Turbulence(Time.unscaledTime,game.Seed.Value%997);
-            view.transform.localPosition=rest+RunPC(preview)+left*left*.112f*jolt;
+            view.transform.localPosition=rest+RunPC(preview)+HullImpact(preview)+left*left*.112f*jolt;
             if(next<0)
             {
                 view.transform.localPosition+=finale.Impact;
@@ -400,6 +449,8 @@ namespace Semicolon.Games.Puzzle
             if(vapor) Destroy(vapor);
             if(beep) Destroy(beep);
             if(hiss) Destroy(hiss);
+            if(thump)Destroy(thump);
+            if(knock)Destroy(knock);
             if(breath)Destroy(breath);
             if(heart)Destroy(heart);
             if(breathing)Destroy(breathing);

@@ -453,12 +453,53 @@ namespace Semicolon.Games.Puzzle
             metal.SetFloat("_Travel",travel);
             orbit.SetFloat("_Travel",travel);
         }
-        public void WindowDamage(float stress)=>orbit.SetFloat("_Stress",stress);
+        Mesh glass;
+        GameObject fragments;
+        void BrokenGlass()
+        {
+            fragments=new GameObject("Window fragments");
+            fragments.transform.SetParent(transform,false);
+            var random=new System.Random(374);
+            float Sample()=> (float)random.NextDouble();
+            foreach(int k in new[]{0,3,5,7,10,13,16,19,23})
+            foreach(int side in new[]{-1,1})
+            for(int i=0;i<12;i++)
+            {
+                float r=.026f+.092f*Sample();
+                var center=new Vector3(side*(.55f+1.05f*Sample()),-.902f+Sample()*.007f,2*k+1+(Sample()-.5f)*1.68f);
+                var turn=Quaternion.Euler(0,Sample()*360,0);
+                var a=center+turn*new Vector3(-r,0,-.27f*r);
+                var b=center+turn*new Vector3(-.31f*r,r*.12f,.53f*r);
+                var c=center+turn*new Vector3(r,0,-.09f*r);
+                int start=vertices.Count;
+                Vector3 normal=Vector3.Cross(b-a,c-a).normalized;
+                Color tint=Color.Lerp(new Color(.065f,.14f,.18f,0),new Color(.39f,.54f,.61f,0),Sample());
+                vertices.Add(a);vertices.Add(b);vertices.Add(c);
+                for(int j=0;j<3;j++)
+                {
+                    triangles.Add(start+j);
+                    normals.Add(normal);
+                    colors.Add(j==1?new Color(.84f,.95f,1,0):tint);
+                }
+            }
+            glass=new Mesh{name="Deck glass"};
+            glass.SetVertices(vertices);glass.SetNormals(normals);glass.SetColors(colors);glass.SetTriangles(triangles,0);
+            vertices.Clear();normals.Clear();colors.Clear();triangles.Clear();
+            fragments.AddComponent<MeshFilter>().sharedMesh=glass;
+            fragments.AddComponent<MeshRenderer>().sharedMaterial=metal;
+        }
+
+        public void WindowDamage(float stress)
+        {
+            orbit.SetFloat("_Stress",stress);
+            if(stress>0 && !fragments)BrokenGlass();
+            if(fragments && fragments.activeSelf!=(stress>0))fragments.SetActive(stress>0);
+        }
         public void Power(float value)=>metal.SetFloat("_Power",value);
         public void Signal(int sector,float pulse)
         {
             metal.SetVector("_Leak",sector<0?Vector4.zero:new Vector4(Side(sector)*1.45f*Width,Bay(sector),pulse,0));
         }
-        void OnDestroy(){if(hull) Destroy(hull); if(metal) Destroy(metal); if(orbit) Destroy(orbit); if(instrumentText) Destroy(instrumentText);}
+        void OnDestroy(){if(glass)Destroy(glass); if(hull) Destroy(hull); if(metal) Destroy(metal); if(orbit) Destroy(orbit); if(instrumentText) Destroy(instrumentText);}
     }
 }
