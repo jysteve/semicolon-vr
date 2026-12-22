@@ -60,9 +60,6 @@ namespace Semicolon.Games.Puzzle
         public bool FinalSync=>Running.Value && Mission==2 && Progress.Value==2;
         double HoldPhase=>FinalSync?-Seed.Value:PracticeComplete?PracticeEnd.Value:IntroUntil.Value;
         double lastHoldPhase;
-        public string Rank=>Result.Value!=PuzzleResult.Won?"구조 대기":
-            Mistakes.Value==0 && RemainingSeconds.Value>=30?"S":Mistakes.Value==0?"A":Mistakes.Value==1?"B":"C";
-
         void SyncTick()
         {
             bool press=Keyboard.current?.enterKey.isPressed==true;

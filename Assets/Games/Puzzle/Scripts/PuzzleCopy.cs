@@ -15,7 +15,7 @@ namespace Semicolon.Games.Puzzle
         public const string Both="두 사람이 준비되면 시작합니다.";
         public const string Skip="길게 눌러 건너뛰기", Find="패널 찾기", Move="빨간 표시로 이동하세요";
         public const string Code="구획 코드를 전달하세요", Order="왼쪽부터 순서대로 읽어 주세요";
-        public const string Guide="깃발까지 안전한 방향을 안내하세요", Route="경고 칸을 피해 깃발까지 왕복하세요.";
+        public const string Guide="깃발까지 안전한 방향을 안내하세요", Route="원을 깃발로 옮기세요 · 경고 칸은 피하세요.";
         public const string Direction="방향은 Quest 팀원에게 한 칸씩 알려 주세요.";
         public const string Standby="대기 중", Wait="PC 안내를 기다리는 중";
         public const string Clear="산소 공급이 복구되었습니다. 착륙을 허가합니다.";

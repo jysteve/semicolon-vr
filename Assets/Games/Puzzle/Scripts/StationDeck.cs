@@ -431,8 +431,8 @@ namespace Semicolon.Games.Puzzle
 
         public static Vector2 MapPoint(Vector3 p)
         {
-            float y=Mathf.Clamp((26-p.z)*2.9f,-83,83);
-            float limit=y < -67 ? 22:8;
+            float y=Mathf.Clamp((26-p.z)*2.9f,-77,83);
+            float limit=y <= -69 ? 20:5.5f;
             return new Vector2(Mathf.Clamp(p.x*4.3f,-limit,limit),y);
         }
 
@@ -453,24 +453,40 @@ namespace Semicolon.Games.Puzzle
                 Label(new(x+side*38-14,z-11,28,22),hot?"!":game.SectorCode(k),hot?19:13,hot?Red:PuzzleStyle.Cream);
                 if(hot) Fill(new(x-16,z-9,32,18),new Color(1,.24f,.06f,.32f));
             }
-            var here=new Vector2(x,y)+MapPoint(view.transform.position);
-            // GUI y decreases toward world +Z. Positive yaw points right.
-            var forward=view.transform.forward;
-            var matrix=GUI.matrix;
-            GUIUtility.RotateAroundPivot(Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg,here);
-            var ink=new Color(.012f,.04f,.09f,1);
+            var point=MapPoint(runner.transform.position);
+            var here=new Vector2(x,y)+point;
+            var forward=runner.transform.forward;
+            var heading=new Vector2(forward.x,-forward.z).normalized;
             var glow=new Color(.30f,.89f,.88f,.17f);
-            for(int i=1;i<=22;i++)
+            // Intersect the field of view with each horizontal row of the deck plan.
+            for(int row=-23;row<=23;row++)
             {
-                float half=Mathf.Min(i*.7002f,Mathf.Sqrt(23*23-i*i));
-                Fill(new(here.x-half,here.y-i,2*half,1.1f),glow);
+                float py=point.y+row;
+                if(py< -88 || py+1>94)continue;
+                int limit=py+1<=-58?31:16;
+                int first=24,last=-24;
+                for(int col=-23;col<=23;col++)
+                {
+                    float px=point.x+col;
+                    if(px< -limit || px+1>limit)continue;
+                    float dx=col+.5f,dy=row+.5f;
+                    float along=dx*heading.x+dy*heading.y;
+                    if(dx*dx+dy*dy>529 || Mathf.Abs(dx*heading.y-dy*heading.x)>along*.7002f)continue;
+                    first=Mathf.Min(first,col);
+                    last=col;
+                }
+                if(last>=first)Fill(new(here.x+first,here.y+row,last-first+1,1),glow);
             }
+            var matrix=GUI.matrix;
+            GUI.matrix=matrix*Matrix4x4.TRS(new Vector3(here.x,here.y,0),
+                Quaternion.Euler(0,0,Mathf.Atan2(heading.x,-heading.y)*Mathf.Rad2Deg),Vector3.one);
+            var ink=new Color(.012f,.04f,.09f,1);
             for(int layer=0;layer<2;layer++)
                 for(int i=0;i<16;i++)
                 {
                     float half=i<10?.45f+i*.42f:1.45f;
                     float edge=layer==0?1.1f:0;
-                    Fill(new(here.x-half-edge,here.y-8+i-edge,2*(half+edge),1.12f+2*edge),layer==0?ink:Cyan);
+                    Fill(new(-half-edge,-8+i-edge,2*(half+edge),1.12f+2*edge),layer==0?ink:Cyan);
                 }
             GUI.matrix=matrix;
             Label(new(x-50,y+98,100,21),AlertSector<0?"대기 중":$"{Mathf.Abs(Offset):0.0} m",14,AlertSector<0?Cyan:Red);
@@ -589,7 +605,6 @@ namespace Semicolon.Games.Puzzle
                     PuzzleStyle.Card(new(mid-341,h-236,682,215),Dark,26);
                     float settle=Mathf.Clamp01((t-MissionFinale.End)/.36f);
                     Label(new(mid-328,h-227+6*(1-settle),656,48),won?PuzzleCopy.Win:PuzzleCopy.Fail,won?28:23,won?PuzzleStyle.Success:Red);
-                    if(won)Label(new(mid+110,h-175,195,40),$"승무원 등급  {game.Rank}",21,Cyan);
                     for(int n=0;n<3;n++) Star(mid+(n-1)*57,h-154,n<game.Stars);
                     Label(new(mid-330,h-130,660,46),PuzzleCopy.Score(game),28,PuzzleStyle.Cream);
                     PuzzleStyle.Card(new(mid-164,h-84,328,52),PuzzleStyle.Focus,18);

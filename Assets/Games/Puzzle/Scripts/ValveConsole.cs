@@ -489,7 +489,7 @@ namespace Semicolon.Games.Puzzle
                 (game.SoloTest?"":"   ·   조준 후 집기");
             if(game.Running.Value && game.Unlocked.Value && game.Solved.Value>=2)
                 footer.text=mode==3?$"배선 {game.Progress.Value}/2  ·  "+(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호로 취소"):
-                    mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀 항로  2/2":"접근 항로  1/2";
+                    mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀  2/2 · 원을 깃발로 이동하세요":"접근  1/2 · 원을 깃발로 이동하세요";
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"
@@ -513,7 +513,7 @@ namespace Semicolon.Games.Puzzle
                 status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
                 footer.text=game.VrReady.Value>0?"집기를 유지하세요 · PC와 함께 복구하세요":"손을 뗀 뒤 PC의 Enter와 동시에 집기를 길게 누르세요";
             }
-            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?(seenResult==PuzzleResult.Won?$"승무원 등급 {game.Rank}  ·  ":"")+PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
+            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
             {
