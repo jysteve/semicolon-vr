@@ -143,7 +143,14 @@ Shader "Puzzle/OrbitView"
         shade*=.98-.73*(1-smoothstep(.64,1.08+.13*height,min(body,wings)));
         float dust=smoothstep(.37,.7,_Approach)*(1-smoothstep(.82,1,_Approach));
         shade+=dust*.4*noise(float3(normalize(offset+.001)*18,length(offset)*2-_Time.y*7))*exp(-.14*length(offset));
-        return half4(float3(.86,.88,1)*shade,1);
+        // Ground-space lights remain fixed to the regolith as the camera descends.
+        float row=clamp(floor((8.4-offset.y)/1.65+.5),0,7);
+        float2 beacon=float2(abs(offset.x)-(3.25+.28*row),offset.y-(8.4-row*1.65));
+        float power=smoothstep(.025+.082*row,.105+.082*row,_Approach);
+        float core=1-smoothstep(.075,.155,length(beacon));
+        float halo=.37*exp(-dot(beacon,beacon)*6);
+        float3 lamp=lerp(float3(.16,.87,1),float3(1,.54,.13),step(6.5,row));
+        return half4(float3(.86,.88,1)*shade+lamp*(core+halo)*power,1);
       }
       return half4(sky,1);
     }
@@ -213,7 +220,7 @@ Shader "Puzzle/OrbitView"
         float border=min(.91-abs(glass.x),.46-abs(glass.y));
         float frost=1-smoothstep(.01,.05+.21*_Stress,border+.09*(grain-.5));
         sky=lerp(sky,float3(.51,.71,.84),frost*_Stress*(.22+.48*grain));
-        float2 p=glass-float2(seed>.5?.82:-.82,.31-seed*.54);
+        float2 p=glass-float2(seed>.5 ? .82 : -.82,.31-seed*.54);
         float radius=length(p);
         float ray=abs(sin(atan2(p.y,p.x)+seed*19+.09*sin(radius*64)));
         float fissure=min(ray,abs(sin(atan2(p.y,p.x)*3+seed*19+.17*sin(radius*53))));
@@ -221,9 +228,10 @@ Shader "Puzzle/OrbitView"
              (1-smoothstep(.06,.17+.29*_Stress,radius))*(.26+.34*_Stress);
       }
       float3 debris=origin+r*((sign(r.x)*15-origin.x)/r.x);
-      float2 cellID=floor(debris.yz/7);
+      float2 rockUV=debris.yz/7+float2(.5,0);
+      float2 cellID=floor(rockUV);
       float rock=hash(float3(cellID,sign(r.x)));
-      float2 q=frac(debris.yz/7)-.5;
+      float2 q=frac(rockUV)-.5;
       q.y+=.24*(rock-.5);
       q.x*=1.45;
       if(rock>.48 && dot(q,q)<.025)

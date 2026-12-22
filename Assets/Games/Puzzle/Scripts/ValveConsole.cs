@@ -511,7 +511,7 @@ namespace Semicolon.Games.Puzzle
             if(game.FinalSync)
             {
                 status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
-                footer.text="PC의 Enter와 동시에 집기를 길게 누르세요";
+                footer.text=game.VrReady.Value>0?"집기를 유지하세요 · PC와 함께 복구하세요":"손을 뗀 뒤 PC의 Enter와 동시에 집기를 길게 누르세요";
             }
             if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?(seenResult==PuzzleResult.Won?$"승무원 등급 {game.Rank}  ·  ":"")+PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;

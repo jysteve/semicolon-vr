@@ -654,7 +654,7 @@ namespace Semicolon.Games.Puzzle
             if(game.FinalSync)
             {
                 PuzzleStyle.Card(new(mid-315,112,630,118),Dark);
-                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"Enter와 Quest 집기를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
+                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"키를 뗀 뒤 Enter와 Quest 집기를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
                 Fill(new(mid-260,171,520,13),PuzzleStyle.Ink);
                 Fill(new(mid-260,171,520*game.PcReady.Value,13),Cyan);
                 Label(new(mid-290,188,580,32),$"비상 복구   {game.PcReady.Value:P0}",19,Cyan);
