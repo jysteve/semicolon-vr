@@ -115,12 +115,27 @@ namespace Semicolon.Games.Puzzle
         public bool SoloTest => Solo;
         public readonly NetworkVariable<bool> Unlocked=new();
         public readonly NetworkVariable<int> Progress=new(), Cell=new(6), Revision=new();
-        public int Mission=>Solved.Value>=4?2:Solved.Value%2;
+        public int Mission=>Solved.Value==2?3:Solved.Value>=4?2:Solved.Value%2;
         public bool ReturnLeg=>Mission==2 && Progress.Value==1;
         public int Destination=>ReturnLeg?6:2;
-        public int Required=>Solved.Value switch {1=>4,2=>3,3=>5,_=>1};
+        public int Required=>Solved.Value switch {1=>4,2=>2,3=>5,_=>1};
         int[] sequence, manifold;
-        public int ValveSector=>Solved.Value==2?manifold[Progress.Value]:CurrentLeakSector.Value;
+        public int ValveSector=>CurrentLeakSector.Value;
+        public readonly NetworkVariable<int> Plug=new(-1), WiredMask=new();
+        public string WiringHint=>$"{manifold[0]+1}–{manifold[1]+1}   {manifold[2]+1}–{manifold[3]+1}";
+        int Partner(int pin)=>manifold[System.Array.IndexOf(manifold,pin)^1];
+
+        bool Connect(int pin)
+        {
+            if((WiredMask.Value & (1<<pin))!=0)return false;
+            int from=Plug.Value;
+            if(from<0){Plug.Value=pin;return false;}
+            Plug.Value=-1;
+            if(from==pin)return false;
+            if(Partner(from)!=pin){Error();return false;}
+            WiredMask.Value|=(1<<from)|(1<<pin);
+            return ++Progress.Value==Required;
+        }
         public string KeyLabel(int i)=>"ABCD"[Shuffle(Seed.Value ^ 1709,4)[i]].ToString();
         public string SequenceText {get;private set;}
         int PowerKey=>sequence[Solved.Value==3?4-Progress.Value:Progress.Value];
@@ -142,6 +157,11 @@ namespace Semicolon.Games.Puzzle
                 if(!Solo || !Running.Value || !Unlocked.Value)return 0;
                 if(Mission==0)return permutation[ValveSector]+1;
                 if(Mission==1)return PowerKey+1;
+                if(Mission==3)
+                {
+                    if(Plug.Value>=0)return Partner(Plug.Value)+1;
+                    for(int pin=0;pin<4;pin++)if((WiredMask.Value & (1<<pin))==0)return pin+1;
+                }
                 int c=ReturnLeg?8-Cell.Value:Cell.Value;
                 int key=Blocked(ReturnLeg?7:1)
                     ? (c==0||c==3?3:c==6||c==7?4:2)
@@ -246,6 +266,8 @@ namespace Semicolon.Games.Puzzle
             int seed=Random.Range(1,int.MaxValue);
             Seed.Value=seed==Seed.Value?seed+1:seed;
             permutation = Shuffle(Seed.Value, n);
+            Plug.Value=-1;
+            WiredMask.Value=0;
             manifold=Shuffle(Random.Range(1,int.MaxValue),4);
             Unlocked.Value=false;
             Progress.Value=0;
@@ -315,8 +337,8 @@ namespace Semicolon.Games.Puzzle
             if(Mission==0)
             {
                 if(valveIndex!=permutation[ValveSector]){Progress.Value=0;Error();return;}
-                if(Solved.Value==2 && ++Progress.Value<Required)return;
             }
+            if(Mission==3 && !Connect(valveIndex))return;
             if(Practice.Value)
             {
                 FinishPractice();

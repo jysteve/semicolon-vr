@@ -8,8 +8,8 @@ namespace Semicolon.Games.Puzzle
         public const string Aim="밸브를 조준하세요";
         public const string Pinch="집기 또는 트리거로 누르세요";
         public const string Controls="PC 이동 WASD · 시점 마우스 · 문 열기 E · 달리기 Shift";
-        public const string Report="빨간 표시로 가서 코드, 순서, 항로를 Quest 팀원에게 알려 주세요.";
-        public const string Quest="조준하고 집기(트리거)로 밸브를 잠그고,\n순서를 입력하고, 항로를 정하세요.";
+        public const string Report="빨간 표시로 가서 코드, 순서, 배선, 항로를 Quest 팀원에게 알려 주세요.";
+        public const string Quest="조준하고 집기(트리거)로 밸브를 잠그고,\n순서 입력, 배선 연결, 항로 설정을 하세요.";
         public const string Rules="제한 시간 120초. 세 번 틀리거나 시간이 끝나면 실패합니다.";
         public const string Ready="준비되면 PC는 Enter, Quest는 집기를 길게 누르세요.";
         public const string Both="두 사람이 준비되면 시작합니다.";

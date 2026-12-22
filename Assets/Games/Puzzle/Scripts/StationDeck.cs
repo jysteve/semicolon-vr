@@ -531,9 +531,9 @@ namespace Semicolon.Games.Puzzle
             PuzzleStyle.Card(new(mid-278,22,556,72),Dark);
 
             int mode=game.Mission;
-            Label(new(mid-266,27,118,23),mode==0?"OXYGEN":mode==1?"POWER":"ROUTE",18,Cyan);
+            Label(new(mid-266,27,118,23),mode==0?"OXYGEN":mode==1?"POWER":mode==3?"WIRING":"ROUTE",18,Cyan);
             Label(new(mid-266,48,118,38),running?$"0{game.Solved.Value+1}":"--",25,accent);
-            string status=running?(Located?(mode==0?game.SectorCode(game.ValveSector):mode==1?game.SequenceText:"항로 설정"):
+            string status=running?(Located?(mode==0?game.SectorCode(game.ValveSector):mode==1?game.SequenceText:mode==3?game.WiringHint:"항로 설정"):
                 (Offset*view.transform.forward.z<0?"뒤로 도세요":Site==4?"조종실":PuzzleCopy.Find)):
                 lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
             Label(new(mid-146,28,292,58),status,Located?36:27,accent);
@@ -573,7 +573,7 @@ namespace Semicolon.Games.Puzzle
                 {
                     0=>PuzzleCopy.Code,
                     1=>$"{PuzzleCopy.Order}  {game.Progress.Value}/4",
-                    2=>$"표시가 바뀔 때마다 다음 밸브 코드를 전달하세요  {game.Progress.Value}/3",
+                    2=>$"연결할 단자 번호를 두 개씩 전달하세요  {game.Progress.Value}/2",
                     3=>$"오른쪽부터 거꾸로 읽어 주세요  {game.Progress.Value}/5",
                     _=>game.ReturnLeg?"위험 칸이 바뀌었어요. 출발점까지 안내하세요.":PuzzleCopy.Guide
                 };

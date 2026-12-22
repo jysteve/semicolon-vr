@@ -45,7 +45,7 @@ namespace Semicolon.Games.Puzzle
         int lastCell=-1, feedbackIndex=-1, errors, solved, previousProgress, previousCell;
         float feedbackTime=-1;
         bool failed;
-        LineRenderer success;
+        LineRenderer success, cable;
         void BuildChart()
         {
             chart=new GameObject("Guidance");
@@ -71,6 +71,13 @@ namespace Semicolon.Games.Puzzle
             success.transform.SetParent(board,false);
             success.useWorldSpace=false;
             success.loop=true;
+            cable=new GameObject("Patch cable").AddComponent<LineRenderer>();
+            cable.transform.SetParent(board,false);
+            cable.useWorldSpace=false;
+            cable.positionCount=13;
+            cable.startWidth=cable.endWidth=.012f;
+            cable.sharedMaterial=cyan;
+            cable.enabled=false;
             success.sharedMaterial=Paint(PuzzleStyle.Success);
             success.positionCount=40;
             success.startWidth=success.endWidth=.014f;
@@ -447,7 +454,7 @@ namespace Semicolon.Games.Puzzle
                     wheel.localRotation=Quaternion.identity;
                     foreach(Transform child in wheel)
                         child.gameObject.SetActive((child==caps[i])==(mode!=0));
-                    legends[i].text=mode==1?game.KeyLabel(i):"";
+                    legends[i].text=mode==1?game.KeyLabel(i):mode==3?(i+1).ToString():"";
                     arrows[i].gameObject.SetActive(mode==2);
                     codes[i].text="";
                 }
@@ -455,13 +462,31 @@ namespace Semicolon.Games.Puzzle
                 if(mode==0 && game.Running.Value)
                     for(int j=0;j<map.Length;j++) codes[map[j]].text=game.SectorCode(j);
             }
-            relay.text=mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
+            cable.enabled=mode==3 && game.WiredMask.Value!=0;
+            if(mode==3)
+            {
+                int first=-1;
+                for(int i=0;i<4;i++)
+                {
+                    bool wired=(game.WiredMask.Value & (1<<i))!=0;
+                    codes[i].text=wired?"OK":game.Plug.Value==i?"[+]":"";
+                    if(!wired)continue;
+                    if(first<0){first=i;continue;}
+                    for(int j=0;j<=12;j++)
+                    {
+                        float u=j/12f;
+                        var p=Vector3.Lerp(valves[first].transform.localPosition,valves[i].transform.localPosition,u);
+                        cable.SetPosition(j,p+new Vector3(0,-.1f-.08f*Mathf.Sin(u*Mathf.PI),-.11f));
+                    }
+                }
+            }
+            relay.text=mode==3?$"배선 연결    {game.Progress.Value} / 2":mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
             UpdateChart();
             Feedback();
             footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
                 (game.SoloTest?"":"   ·   조준 후 집기");
             if(game.Running.Value && game.Unlocked.Value && game.Solved.Value>=2)
-                footer.text=game.Solved.Value==2?$"연속 밸브  {game.Progress.Value}/3  ·  다음 코드를 기다리세요":
+                footer.text=mode==3?(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호를 누르면 취소됩니다"):
                     mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀 항로  2/2":"접근 항로  1/2";
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
