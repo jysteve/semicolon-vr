@@ -77,7 +77,7 @@ namespace Semicolon.Games.Puzzle
             else if((dwell+=Time.deltaTime)>=CloseDelay) requested=false;
             travel=Mathf.MoveTowards(travel,requested?1:0,Time.deltaTime*1.55f);
             Place();
-            Prompt=!near?null:blocked&&requested?"문 앞에서 물러난다":requested?"E   조종실 문 닫기":"E   조종실 문 열기";
+            Prompt=!near?null:blocked&&requested?"문 앞에서 물러나세요":requested?"E   조종실 문 닫기":"E   조종실 문 열기";
         }
         void OnDestroy(){foreach(var m in paints.Values) Destroy(m);}
     }

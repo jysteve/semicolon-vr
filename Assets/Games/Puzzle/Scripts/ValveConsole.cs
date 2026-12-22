@@ -32,7 +32,7 @@ namespace Semicolon.Games.Puzzle
         string ResultStatus()
         {
             float t=Time.time-resultTime;
-            if(t>=11.6f)return $"별 {game.Stars}개    남은 시간 {game.RemainingSeconds.Value}초    실수 {game.Mistakes.Value}회    PC에서 R로 다시";
+            if(t>=11.6f)return $"별 {game.Stars}개    남은 시간 {game.RemainingSeconds.Value}초    실수 {game.Mistakes.Value}회    R: 다시 도전";
             if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<11.6f?"착륙 중":"달 착륙 완료";
             return t<5?"기압 위험":t<8?"착륙 중지":t<11.6f?"구조 신호 송신":"구조 대기";
         }
@@ -290,9 +290,9 @@ namespace Semicolon.Games.Puzzle
             }
             foreach(Transform child in board) child.gameObject.SetActive(child==intro?game.Briefing:!game.Briefing);
             if(!game.Briefing)return;
-            skip.text=game.VrReady.Value>=1?"준비 완료":game.Instructions?"길게 눌러 시작":"";
+            skip.text=game.VrReady.Value>=1?"준비 완료":game.Instructions?PuzzleCopy.Skip:"";
             message.text=!game.Instructions?StationDeck.Transmission(game.BriefingTime):
-                "코드에 맞는 밸브를 잠근다.\nPC가 알려 준 문자 세 개를 순서대로 누른다.\nPC의 안내에 따라 도착점까지 이동한다.\n엄지와 검지를 맞대거나 트리거를 누른다.\n50초 안에 세 곳을 수리하면 성공한다.\n\n집기 동작을 유지하거나 트리거를 길게 누른다.";
+                PuzzleCopy.Quest+"\n"+PuzzleCopy.Rules+"\n"+PuzzleCopy.Ready;
             for(int i=0;i<2;i++)
             {
                 int count=game.Instructions?(int)((i==0?game.PcReady.Value:game.VrReady.Value)*60):0;
@@ -443,12 +443,12 @@ namespace Semicolon.Games.Puzzle
             relay.text=mode==1?$"전력 복구    {game.Progress.Value} / 3":"";
             UpdateChart();
             Feedback();
-            footer.text=(!game.Unlocked.Value?"상대가 장치에 도착하면 시작한다.":mode==0?"코드에 맞는 밸브를 누른다.":mode==1?"문자를 순서대로 누른다.":"도착점까지 이동한다.")+
+            footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
                 (game.SoloTest?"":"   ·   조준 후 집기");
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"
-                : seenResult==PuzzleResult.None?"시작 대기":ResultStatus();
+                : seenResult==PuzzleResult.None?PuzzleCopy.Standby:ResultStatus();
             if (!game.Running.Value) { footer.text=""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)

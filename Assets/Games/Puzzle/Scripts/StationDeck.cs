@@ -15,7 +15,7 @@ namespace Semicolon.Games.Puzzle
         public BridgeDoor Door {get; private set;}
         MissionFinale finale;
         Font storyFont;
-        public const string Radio="아... 아.. (기계음).. 내부 산소 농도에 문제가 생겼다.\n달까지 비상착륙할 수 있도록 ㅊ.. 초;ㅣㅅㅓㄴ을.. (치직)";
+        public const string Radio=PuzzleCopy.Radio;ㅣㅅㅓㄴ을.. (치직)";
         public static string Transmission(float elapsed) =>
             Radio.Substring(0,Mathf.Clamp((int)(elapsed*11),0,Radio.Length));
         CoopPlayer paused;
@@ -314,18 +314,10 @@ namespace Semicolon.Games.Puzzle
                 Label(new(x-207,y-204,222,40),pc?"PC  ·  현장 탐색":"Quest  ·  장치 조작",26,Dark);
                 PuzzleStyle.Card(new(x+48,y-204,151,40),ready?PuzzleStyle.Success:PuzzleStyle.Ink,15);
                 Label(new(x+48,y-204,151,40),ready?"준비 완료":"준비 중",21,ready?Dark:PuzzleStyle.Cream);
-                for(int k=0;k<3;k++)
-                {
-                    float row=y-146+46*k;
-                    PuzzleStyle.Card(new(x-202,row,106,37),Dark,13);
-                    string key=pc?(k==0?"WASD":k==1?"E":"Enter"):(k==0?"조준":k==1?"집기":"길게");
-                    string action=pc?(k==0?"표시된 장치로 이동한다.":k==1?"조종실 문을 연다.":"길게 눌러 준비한다."):
-                        (k==0?"단서에 맞는 장치를 겨눈다.":k==1?"집거나 트리거를 누른다.":"집기나 트리거를 유지한다.");
-                    Label(new(x-202,row,106,37),key,20,PuzzleStyle.Focus);
-                    Label(new(x-90,row,295,37),action,21,Dark);
-                }
+                Label(new(x-215,y-148,430,68),pc?"이동 WASD · 시점 마우스\n문 열기 E · 달리기 Shift":PuzzleCopy.Quest,20,Dark);
+                Label(new(x-217,y-79,434,68),pc?PuzzleCopy.Report.Replace("순서, ","순서,\n"):"PC 팀원의 안내를 기다려 주세요.",18,Dark);
             }
-            Label(new(mid-480,y+21,960,40),"PC가 단서를 읽고 Quest가 입력한다. 50초 안에 세 곳을 복구한다. 세 번 틀리면 실패한다.",20,Cyan);
+            Label(new(mid-480,y+21,960,40),PuzzleCopy.Rules,20,Cyan);
             for(int side=0;side<2;side++)
             {
                 float amount=side==0?game.PcReady.Value:game.VrReady.Value;
@@ -336,8 +328,8 @@ namespace Semicolon.Games.Puzzle
                         i<amount*90?(side==0?Cyan:new Color(1,.7f,.24f)):new Color(.2f,.24f,.3f));
                 }
             }
-            Label(new(mid-67,y+120,134,46),"길게 눌러 시작",19,PuzzleStyle.Cream);
-            Label(new(mid-320,y+230,640,36),game.SoloTest?"Enter를 길게 누르면 시작한다.":"두 사람이 준비되면 시작한다.",19,PuzzleStyle.Cream);
+            Label(new(mid-77,y+120,154,46),PuzzleCopy.Skip,16,PuzzleStyle.Cream);
+            Label(new(mid-320,y+230,640,36),game.SoloTest?"Enter를 길게 누르세요.":PuzzleCopy.Ready,19,PuzzleStyle.Cream);
             text.font=storyFont;
         }
 
@@ -388,17 +380,17 @@ namespace Semicolon.Games.Puzzle
                     Warning(w,h,1);
                 Fill(new(0,0,w,h),new Color(0,0,0,fade));
                 string line=won?
-                    t<5?"산소 공급 정상. 착륙을 허가한다.":t<11.6f?"달 표면 접근 중":"달 기지 도착  ·  전원 생존":
-                    t<5?"착륙 중지. 비상 산소로 전환한다.":t<11.6f?"상승 중  ·  구조 신호 송신":"구조 신호 수신 완료  ·  구조 대기 중";
+                    t<5?PuzzleCopy.Clear:t<11.6f?"달 표면에 접근합니다.":PuzzleCopy.Win:
+                    t<5?PuzzleCopy.Fail:t<11.6f?"비상 상승 후 구조를 기다립니다.":"구조 신호 수신 완료  ·  구조 대기 중";
                 text.font=storyFont;
                 if(t>=11.6f)
                 {
                     PuzzleStyle.Card(new(mid-341,h-236,682,215),Dark,26);
                     Label(new(mid-328,h-227,656,48),won?"달 착륙 성공":"착륙 중단  ·  구조 대기",33,won?PuzzleStyle.Success:Red);
                     for(int n=0;n<3;n++) Star(mid+(n-1)*57,h-154,n<game.Stars);
-                    Label(new(mid-316,h-126,632,40),$"남은 시간  {game.RemainingSeconds.Value}초       실수  {game.Mistakes.Value}회",24,PuzzleStyle.Cream);
+                    Label(new(mid-316,h-126,632,40),PuzzleCopy.Score(game),24,PuzzleStyle.Cream);
                     PuzzleStyle.Card(new(mid-140,h-84,280,52),PuzzleStyle.Focus,18);
-                    Label(new(mid-140,h-84,280,52),"R로 다시",29,Dark);
+                    Label(new(mid-140,h-84,280,52),PuzzleCopy.Retry,29,Dark);
                     GUI.matrix=old;
                     return;
                 }
@@ -424,18 +416,18 @@ namespace Semicolon.Games.Puzzle
             PuzzleStyle.Card(new(mid-278,22,556,72),Dark);
 
             int mode=game.Mission;
-            Label(new(mid-266,27,118,23),mode==0?"산소":mode==1?"전력":"항로",18,Cyan);
+            Label(new(mid-266,27,118,23),mode==0?"OXYGEN":mode==1?"POWER":"ROUTE",18,Cyan);
             Label(new(mid-266,48,118,38),running?$"0{mode+1}":"--",25,accent);
             string status=running?(Located?(mode==0?game.SectorCode(AlertSector):mode==1?game.SequenceText:"항로 설정"):
-                (Offset*view.transform.forward.z<0?"뒤로 돌아간다":Site==4?"조종실":"장치 찾기")):
-                lost?"산소 LOST":game.Result.Value==PuzzleResult.Won?"복구 완료":"시작 대기";
+                (Offset*view.transform.forward.z<0?"뒤로 도세요":Site==4?"조종실":PuzzleCopy.Find)):
+                lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
             Label(new(mid-146,28,292,58),status,Located?43:29,accent);
-            Label(new(mid+149,27,122,23),"남은 시간",18,Cyan);
+            Label(new(mid+149,27,122,23),"TIME LEFT",18,Cyan);
             Label(new(mid+149,48,122,38),running?$"{seconds/60:00}:{seconds%60:00}":"--:--",30,running&&seconds<=10?Red:PuzzleStyle.Cream);
             PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);
-            Label(new(mid-306,h-85,306,28),$"복구   {game.Solved.Value} / {game.Target}",17,Cyan);
-            Label(new(mid,h-85,306,28),$"실수   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);
-            string hint=!running?"R  시작       WASD  이동       마우스  시점 전환":"미니맵의 느낌표까지 이동한다.";
+            Label(new(mid-306,h-85,306,28),$"REPAIRED   {game.Solved.Value} / {game.Target}",17,Cyan);
+            Label(new(mid,h-85,306,28),$"ERRORS   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);
+            string hint=!running?"R  시작    ·    두 사람이 준비되면 시작합니다.":PuzzleCopy.Move;
             if(running && Located)
             {
                 if(mode==2)
@@ -446,11 +438,11 @@ namespace Semicolon.Games.Puzzle
                         var tile=new Rect(mid-126+(i%3)*84,124+i/3*84,84,84);
                         GUI.DrawTextureWithTexCoords(tile,RouteSymbols.Atlas,RouteSymbols.UV(RouteSymbols.Kind(game,i,true)));
                     }
-                    Label(new(mid-201,378,402,29),"위험 칸을 피해 깃발까지 이동한다.",21,PuzzleStyle.Cream);
-                    Label(new(mid-201,408,402,31),game.SoloTest?"1 왼쪽    2 위    3 아래    4 오른쪽":"Quest에 한 칸씩 방향을 알려 준다.",19,Cyan);
+                    Label(new(mid-201,378,402,29),PuzzleCopy.Route,21,PuzzleStyle.Cream);
+                    Label(new(mid-201,408,402,31),game.SoloTest?"1 왼쪽    2 위    3 아래    4 오른쪽":PuzzleCopy.Direction,19,Cyan);
                 }
-                hint=mode==0?"상대에게 구획 코드를 알려 준다.":mode==1?$"왼쪽부터 차례로 읽는다.     /     {game.Progress.Value} / 3":"안전한 방향을 한 칸씩 알려 준다.";
-                if(game.SoloTest)hint+="     Tab  장치 보기";
+                hint=mode==0?PuzzleCopy.Code:mode==1?$"{PuzzleCopy.Order}     /     {game.Progress.Value} / 3":PuzzleCopy.Guide;
+
             }
             if(game.SoloTest && Located && running && Keyboard.current?.hKey.isPressed==true)
                 hint=$"다음 입력 {game.PracticeHint}";
