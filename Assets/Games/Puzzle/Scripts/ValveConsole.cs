@@ -351,6 +351,7 @@ namespace Semicolon.Games.Puzzle
             go.SetActive(false);
         }
 
+        int previewStep;
         void Preview(bool open)
         {
             if (open)
@@ -358,6 +359,7 @@ namespace Semicolon.Games.Puzzle
                 pc = Unity.Netcode.NetworkManager.Singleton.LocalClient.PlayerObject.GetComponent<CoopPlayer>();
                 pcEye=pc.GetComponentInChildren<Camera>();
                 if (!pcEye) return;
+                previewStep=game.Solved.Value;
                 previousLock=Cursor.lockState;
                 previousCursor=Cursor.visible;
                 pc.enabled=false;
@@ -383,7 +385,8 @@ namespace Semicolon.Games.Puzzle
             if (!game.IsSpawned) return;
             if (game.SoloTest)
             {
-                if (game.Briefing || game.Result.Value!=PuzzleResult.None)
+                if (game.Briefing || game.PracticeComplete || game.Result.Value!=PuzzleResult.None ||
+                    (Visible && previewStep!=game.Solved.Value) || (game.Running.Value && !game.Unlocked.Value))
                 {
                     if(Visible) Preview(false);
                     return;
@@ -391,8 +394,9 @@ namespace Semicolon.Games.Puzzle
                 if (Keyboard.current?.tabKey.wasPressedThisFrame==true) Preview(!Visible);
                 if (!Visible) return;
                 var mouse=Mouse.current;
-                if (mouse!=null && mouse.leftButton.wasPressedThisFrame)
-                    Aim(eye.ScreenPointToRay(mouse.position.ReadValue()),true,null);
+                aimed=false;
+                if (mouse!=null)
+                    Aim(eye.ScreenPointToRay(mouse.position.ReadValue()),mouse.leftButton.wasPressedThisFrame,null);
             }
             else
             {
@@ -467,10 +471,10 @@ namespace Semicolon.Games.Puzzle
             {
                 status.characterSize=.033f*.18f;
                 status.text=game.PracticeComplete?PuzzleCopy.PracticeDone:
-                    (aimed?"[완료] ":"[ ] ")+PuzzleCopy.Aim+"    [ ] "+PuzzleCopy.Pinch;
+                    !game.Unlocked.Value?PuzzleCopy.Wait:!aimed?PuzzleCopy.Aim:game.SoloTest?"클릭하세요":PuzzleCopy.Pinch;
                 footer.characterSize=.028f*.18f;
-                footer.text=game.PracticeComplete?"":(game.Unlocked.Value?"집기":PuzzleCopy.Wait)+
-                    $"  ·  {PuzzleCopy.Skip}  PC {game.PcReady.Value:P0}  Quest {game.VrReady.Value:P0}";
+                footer.text=game.SoloTest?"":(game.PracticeComplete?"다시 집기를 길게 누르세요":"집기 · "+PuzzleCopy.Skip)+
+                    $"  ·   PC {game.PcReady.Value:P0}  Quest {game.VrReady.Value:P0}";
             }
             else
             {

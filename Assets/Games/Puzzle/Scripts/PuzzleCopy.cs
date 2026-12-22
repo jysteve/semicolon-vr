@@ -3,7 +3,7 @@ namespace Semicolon.Games.Puzzle
     internal static class PuzzleCopy
     {
         public const string Radio="관제센터입니다. 선내 산소 농도가 빠르게 떨어지고 있습니다.\n달 기지로 비상 착륙합니다. 착륙 전에 다섯 곳을 수리해 주세요.";
-        public const string PracticeDone="연습이 끝났습니다. 본 게임을 시작합니다.";
+        public const string PracticeDone="연습 종료 · 본게임을 시작할까요?";
         public const string Practice="연습 · 시간과 실수 제한 없음";
         public const string Aim="밸브를 조준하세요";
         public const string Pinch="집기 또는 트리거로 누르세요";

@@ -298,6 +298,10 @@ namespace Semicolon.Games.Puzzle
             m.SubmitValveRpc(Answer());
             Expect(m.PracticeComplete,"practice success");
             yield return new WaitForSeconds(3.2f);
+            Expect(m.PracticeComplete && !m.Unlocked.Value,"wait for confirmation");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Enter));
+            readyDeadline=Time.time+4;
+            while(m.Practice.Value && Time.time<readyDeadline)yield return null;
             Expect(!m.Practice.Value && m.Running.Value && m.Mistakes.Value==0,"real round");
             InputSystem.QueueStateEvent(keyboard,new KeyboardState());
             yield return null;
@@ -467,6 +471,7 @@ namespace Semicolon.Games.Puzzle
             yield return null;
             Expect(!m.Running.Value && m.Result.Value == PuzzleResult.Lost, "timeout");
             m.StartRound();
+            m.UnlockAt(m.CurrentLeakSector.Value);
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab));
             yield return null;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState());
@@ -485,7 +490,6 @@ namespace Semicolon.Games.Puzzle
             }
             if (System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
                 yield return Capture(eye,"console");
-            m.UnlockAt(m.CurrentLeakSector.Value);
             var point = eye.WorldToScreenPoint(wheels.Single(v=>v.Matches(m,Answer())).transform.position);
             var click = new MouseState {position = point};
             InputSystem.QueueStateEvent(mouse, click.WithButton(MouseButton.Left));
@@ -493,7 +497,6 @@ namespace Semicolon.Games.Puzzle
             yield return null;
             Expect(m.Solved.Value==1 && m.Mistakes.Value==0, "mouse valve and held input");
             InputSystem.QueueStateEvent(mouse, new MouseState());
-            InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.Tab));
             yield return null;
             yield return null;
             Expect(!console.Visible && pc.enabled && Camera.allCamerasCount==1, "return to PC");

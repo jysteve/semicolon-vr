@@ -188,7 +188,7 @@ namespace Semicolon.Games.Puzzle
         }
 
         int roundSeed;
-        bool inBriefing;
+        bool inBriefing, walked;
         void LateUpdate()
         {
             if (!game.IsSpawned || !game.IsHost) return;
@@ -230,22 +230,24 @@ namespace Semicolon.Games.Puzzle
                 Located=false;
                 if(game.Running.Value)
                 {
+                    walked=false;
                     roundSeed=game.Seed.Value;
                     AlertSector=-1;
                 }
             }
             inBriefing=game.Briefing;
-            if(game.Briefing && !paused && view.gameObject.activeInHierarchy)
+            bool freeze=game.Briefing || game.PracticeComplete;
+            if(freeze && !paused && view.gameObject.activeInHierarchy)
             {
                 paused=view.GetComponentInParent<CoopPlayer>();
                 if(paused) paused.enabled=false;
             }
-            if(!game.Briefing && paused){paused.enabled=true;paused=null;}
+            if(!freeze && paused){paused.enabled=true;paused=null;}
             bool preview=game.TryGetComponent<ValveConsole>(out var soloBoard) && soloBoard.Visible;
-            Door.Tick(view.transform.position,!preview && !game.Briefing && game.Result.Value==PuzzleResult.None);
+            Door.Tick(view.transform.position,!preview && !freeze && game.Result.Value==PuzzleResult.None);
             finale.Tick(game.Result.Value,view);
             hull.Cruise(game.Running.Value,game.Result.Value==PuzzleResult.None);
-            int next=game.Running.Value?game.CurrentLeakSector.Value:-1;
+            int next=game.Running.Value && !freeze?game.CurrentLeakSector.Value:-1;
             if(next!=AlertSector)
             {
                 if(next>=0 && AlertSector<0 && !game.Practice.Value)
@@ -288,6 +290,7 @@ namespace Semicolon.Games.Puzzle
             }
             float age=ShockDuration*(1-Flash);
             hull.Power(age<.3f ? .22f : .72f);
+            walked |= view.transform.position.z>.6f;
             Located |= Mathf.Abs(Offset)<=2.65f;
             if(Located && !game.Unlocked.Value && !game.PracticeComplete) game.UnlockAt(next);
             bool urgent=!game.Practice.Value && game.TimeLeft<=15;
@@ -508,7 +511,8 @@ namespace Semicolon.Games.Puzzle
             if(game.PracticeComplete)
             {
                 PuzzleStyle.Card(new(mid-352,h*.5f-46,704,92),Dark);
-                Label(new(mid-342,h*.5f-40,684,80),PuzzleCopy.PracticeDone,26,Cyan);
+                Label(new(mid-342,h*.5f-42,684,44),PuzzleCopy.PracticeDone,26,Cyan);
+                Label(new(mid-342,h*.5f+4,684,34),game.SoloTest?$"Enter를 길게 누르세요   {game.PcReady.Value:P0}":$"다시 길게 누르세요   PC Enter {game.PcReady.Value:P0}   Quest 집기 {game.VrReady.Value:P0}",19,PuzzleStyle.Cream);
                 GUI.matrix=old;
                 return;
             }
@@ -541,10 +545,10 @@ namespace Semicolon.Games.Puzzle
             {
                 PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
                 Label(new(mid-300,h-176,600,33),PuzzleCopy.Practice,21,PuzzleStyle.Focus);
-                bool moved=view.transform.position.z>1 || Located;
-                Label(new(mid-300,h-140,600,31),(moved?"[완료] ":"[ ] ")+"이동하세요    "+(Located?"[완료] ":"[ ] ")+"빨간 표시에 도착하세요",19,Cyan);
-                Label(new(mid-300,h-107,600,31),Located?"[ ] "+game.SectorCode(AlertSector)+"  "+PuzzleCopy.Code:"[ ] "+PuzzleCopy.Code,20,PuzzleStyle.Cream);
-                Label(new(mid-300,h-72,600,40),$"Enter + 집기   {PuzzleCopy.Skip}   PC {game.PcReady.Value:P0}   Quest {game.VrReady.Value:P0}",17,Cyan);
+                string instruction=Located?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 Quest 팀원에게 알려 주세요"):
+                    !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":"표시된 장치를 바라보세요";
+                Label(new(mid-300,h-132,600,45),instruction,23,PuzzleStyle.Cream);
+                Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   집기 {game.VrReady.Value:P0}",17,Cyan);
                 GUI.matrix=old;
                 return;
             }

@@ -59,18 +59,18 @@ namespace Semicolon.Games.Puzzle
         bool sent;
         public void SetQuestHold(bool pressed)
         {
-            if(IsHost || PracticeComplete || (!Instructions && !Practice.Value)){sent=false;return;}
+            if(IsHost || (!Instructions && !Practice.Value)){sent=false;return;}
             if(pressed==sent && (!pressed || Time.unscaledTime<nextSend)) return;
             sent=pressed;
             nextSend=Time.unscaledTime+.12f;
-            HoldRpc(pressed,IntroUntil.Value);
+            HoldRpc(pressed,PracticeComplete?PracticeEnd.Value:IntroUntil.Value);
         }
 
         [Rpc(SendTo.Server,InvokePermission=RpcInvokePermission.Everyone)]
         void HoldRpc(bool pressed,double intro,RpcParams rpc=default)
         {
             ulong id=rpc.Receive.SenderClientId;
-            if((!Instructions && !Practice.Value) || PracticeComplete || intro!=IntroUntil.Value || Solo || id==NetworkManager.ServerClientId ||
+            if((!Instructions && !Practice.Value) || intro!=(PracticeComplete?PracticeEnd.Value:IntroUntil.Value) || Solo || id==NetworkManager.ServerClientId ||
                 !NetworkManager.ConnectedClients.TryGetValue(id,out var c) || !c.PlayerObject ||
                 !c.PlayerObject.TryGetComponent<CoopPlayer>(out var player) ||
                 player.OwnerClientId!=id || player.Role!=CoopPlayer.PlayerRole.VR) return;
@@ -216,22 +216,25 @@ namespace Semicolon.Games.Puzzle
             BeginPuzzle();
         }
 
+        void FinishPractice()
+        {
+            Unlocked.Value=false;
+            PracticeEnd.Value=NetworkManager.ServerTime.Time+.45;
+            PcReady.Value=VrReady.Value=0;
+            enterReleased=gripReleased=false;
+            remoteUntil=PracticeEnd.Value;
+        }
+
         void PracticeTick()
         {
-            if(PracticeComplete)
-            {
-                if(NetworkManager.ServerTime.Time<PracticeEnd.Value)return;
-            }
-            else
-            {
-                bool press=Keyboard.current?.enterKey.isPressed==true;
-                bool pinch=NetworkManager.ServerTime.Time<remoteUntil;
-                enterReleased|=!press;
-                gripReleased|=!pinch;
-                PcReady.Value=Advance(PcReady.Value,enterReleased && press);
-                VrReady.Value=Solo?1:Advance(VrReady.Value,gripReleased && pinch);
-                if(PcReady.Value<1 || VrReady.Value<1)return;
-            }
+            bool press=Keyboard.current?.enterKey.isPressed==true;
+            bool pinch=NetworkManager.ServerTime.Time<remoteUntil;
+            enterReleased|=!press;
+            gripReleased|=!pinch;
+            PcReady.Value=Advance(PcReady.Value,enterReleased && press);
+            VrReady.Value=Solo?1:Advance(VrReady.Value,gripReleased && pinch);
+            if(PcReady.Value<1 || VrReady.Value<1)return;
+            if(!PracticeComplete){FinishPractice();return;}
             Practice.Value=false;
             PracticeEnd.Value=0;
             BeginPuzzle();
@@ -240,7 +243,8 @@ namespace Semicolon.Games.Puzzle
         void BeginPuzzle()
         {
             int n = valves.Length;
-            Seed.Value = Random.Range(1, int.MaxValue);
+            int seed=Random.Range(1,int.MaxValue);
+            Seed.Value=seed==Seed.Value?seed+1:seed;
             permutation = Shuffle(Seed.Value, n);
             manifold=Shuffle(Random.Range(1,int.MaxValue),4);
             Unlocked.Value=false;
@@ -315,8 +319,7 @@ namespace Semicolon.Games.Puzzle
             }
             if(Practice.Value)
             {
-                Unlocked.Value=false;
-                PracticeEnd.Value=NetworkManager.ServerTime.Time+3;
+                FinishPractice();
                 return;
             }
             if(Mission==1)
