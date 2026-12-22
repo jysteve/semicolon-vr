@@ -18,7 +18,7 @@ namespace Semicolon.Core
         private Camera questCamera;
         private TextMesh addressLabel, statusLabel, inputLabel;
         private string address = "";
-        private GameObject panel, mapPanel, gamePanel, testPanel, puzzlePanel, currentPanel;
+        private GameObject panel, mapPanel, gamePanel, testPanel, puzzlePanel, battlePanel, currentPanel;
         private TextMesh mapStatusLabel, gameStatusLabel;
         private bool gameMenuOpen;
         public static QuestConnectionPanel Instance { get; private set; }
@@ -116,10 +116,11 @@ namespace Semicolon.Core
             SetColor(background, new Color(.08f, .12f, .2f));
             Label("CHOOSE MAP", new Vector3(0f, .41f, -.03f), .06f);
             mapStatusLabel = Label("Connected to PC host", new Vector3(0f, .29f, -.03f), .04f);
-            Key("JUMP MAP", new Vector3(0f, .13f, -.035f), .75f);
-            Key("PUZZLE", new Vector3(0f, -.04f, -.035f), .75f);
-            Key("TEST ROOM", new Vector3(0f, -.21f, -.035f), .75f);
-            Key("STOP", new Vector3(0f, -.40f, -.035f), .50f);
+            Key("JUMP MAP", new Vector3(0f, .12f, -.035f), .75f);
+            Key("PUZZLE", new Vector3(0f, -.02f, -.035f), .75f);
+            Key("BATTLE", new Vector3(0f, -.16f, -.035f), .75f);
+            Key("TEST ROOM", new Vector3(0f, -.30f, -.035f), .75f);
+            Key("STOP", new Vector3(0f, -.44f, -.035f), .50f);
 
             gamePanel = new GameObject("QuestGamePanel");
             AttachToView(gamePanel);
@@ -156,6 +157,17 @@ namespace Semicolon.Core
             background.transform.localScale = new Vector3(1.3f, .85f, .025f);
             SetColor(background, new Color(.08f, .12f, .2f));
             Label("PUZZLE", new Vector3(0f, .30f, -.03f), .06f);
+            Key("RESTART", new Vector3(0f, .10f, -.035f), .7f);
+            Key("MAP SELECT", new Vector3(0f, -.08f, -.035f), .7f);
+            Key("RESUME", new Vector3(0f, -.26f, -.035f), .7f);
+            battlePanel = new GameObject("QuestBattlePanel");
+            AttachToView(battlePanel);
+            currentPanel = battlePanel;
+            background = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            background.transform.SetParent(battlePanel.transform, false);
+            background.transform.localScale = new Vector3(1.3f, .85f, .025f);
+            SetColor(background, new Color(.08f, .12f, .2f));
+            Label("BATTLE", new Vector3(0f, .30f, -.03f), .06f);
             Key("RESTART", new Vector3(0f, .10f, -.035f), .7f);
             Key("MAP SELECT", new Vector3(0f, -.08f, -.035f), .7f);
             Key("RESUME", new Vector3(0f, -.26f, -.035f), .7f);
@@ -334,6 +346,7 @@ namespace Semicolon.Core
             if (gamePanel != null) Destroy(gamePanel);
             if (testPanel != null) Destroy(testPanel);
             if (puzzlePanel != null) Destroy(puzzlePanel);
+            if (battlePanel != null) Destroy(battlePanel);
             if (panelMaterial != null) Destroy(panelMaterial);
         }
 
@@ -464,6 +477,7 @@ namespace Semicolon.Core
             gamePanel.SetActive(scene == "JumpMap" && connected && gameMenuOpen);
             testPanel.SetActive(scene == "TestRoom" && connected && gameMenuOpen);
             puzzlePanel.SetActive(scene == "PuzzleStation" && connected && gameMenuOpen);
+            battlePanel.SetActive(scene == "BattleArena" && connected && gameMenuOpen);
             Physics.SyncTransforms();
             if (statusLabel != null && session != null) statusLabel.text = session.Status;
             if (mapStatusLabel != null) mapStatusLabel.text = connected ? "Choose a map with your hands" : "Waiting for host";
@@ -475,7 +489,7 @@ namespace Semicolon.Core
             }
             foreach (var key in keys)
                 key.collider.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(.18f, .3f, .48f));
-            if (scene == "PuzzleStation" && connected && !gameMenuOpen)
+            if ((scene == "PuzzleStation" || scene == "BattleArena") && connected && !gameMenuOpen)
             {
                 HidePointer(leftPointer);
                 HidePointer(rightPointer);
@@ -524,7 +538,7 @@ namespace Semicolon.Core
                 else statusLabel.text = "Invalid IPv4 address";
             }
             else if (key == "STOP") session.Stop();
-            else if (key == "JUMP MAP" || key == "PUZZLE" || key == "TEST ROOM" || key == "RESTART" || key == "MAP SELECT" ||
+            else if (key == "JUMP MAP" || key == "PUZZLE" || key == "BATTLE" || key == "TEST ROOM" || key == "RESTART" || key == "MAP SELECT" ||
                      key == "START GAME" || key == "RESET GAME")
             {
                 bool sent = false;
@@ -537,7 +551,7 @@ namespace Semicolon.Core
                         {
                             string target = key == "RESTART" ? SceneManager.GetActiveScene().name :
                                 key == "MAP SELECT" ? "Bootstrap" : key == "TEST ROOM" ? "TestRoom" :
-                                key == "PUZZLE" ? "PuzzleStation" : "JumpMap";
+                                key == "PUZZLE" ? "PuzzleStation" : key == "BATTLE" ? "BattleArena" : "JumpMap";
                             player.RequestSceneRpc(target, key == "RESTART");
                             gameMenuOpen = false;
                         }

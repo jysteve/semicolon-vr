@@ -35,6 +35,7 @@ namespace Semicolon.Core
         private void OnGUI()
         {
             if (Application.platform == RuntimePlatform.Android || Application.platform == RuntimePlatform.IPhonePlayer) return;
+            if (SceneManager.GetActiveScene().name == "BattleArena") return;
             GUILayout.BeginArea(new Rect(15, 15, 300, 340), GUI.skin.box);
             GUILayout.Label("Semicolon LAN Test");
             GUILayout.Label(session == null ? "No session" : session.Status);

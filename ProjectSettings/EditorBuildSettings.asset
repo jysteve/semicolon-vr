@@ -17,6 +17,9 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Games/Puzzle/Scenes/PuzzleStation.unity
     guid: c622662a5d3114c3bb7ef8afa08f8671
+  - enabled: 1
+    path: Assets/Game/Scenes/BattleArena.unity
+    guid: d9b440da2be624d4c94480ffdaee84e8
   m_configObjects:
     com.unity.input.settings.actions: {fileID: -944628639613478452, guid: 052faaac586de48259a63d0c4782560b, type: 3}
     com.unity.xr.management.loader_settings: {fileID: 11400000, guid: 88bee6147c2dc42d98ed031e0032db28, type: 2}

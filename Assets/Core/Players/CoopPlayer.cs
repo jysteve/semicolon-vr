@@ -47,12 +47,13 @@ namespace Semicolon.Core
             avatar.transform.localScale = new Vector3(.75f, .9f, .75f);
             Destroy(avatar.GetComponent<Collider>());
             if (oldMaterial != null) avatar.GetComponent<Renderer>().sharedMaterial = oldMaterial;
-            avatar.SetActive(SceneManager.GetActiveScene().name != "PuzzleStation");
+            string scene = SceneManager.GetActiveScene().name;
+            avatar.SetActive(scene != "PuzzleStation" && scene != "BattleArena");
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
-            if (avatar != null) avatar.SetActive(scene.name != "PuzzleStation");
+            if (avatar != null) avatar.SetActive(scene.name != "PuzzleStation" && scene.name != "BattleArena");
             if (IsSpawned && IsOwner) PlaceForScene(scene.name);
         }
 
@@ -64,7 +65,17 @@ namespace Semicolon.Core
                     transform.SetPositionAndRotation(Vector3.zero, Quaternion.identity);
                 return;
             }
-            if (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "TestRoom") return;
+            bool inBattle = sceneName == "BattleArena";
+            if (playerCamera != null) playerCamera.gameObject.SetActive(!inBattle);
+            if (inBattle)
+            {
+                motor.enabled = false;
+                verticalSpeed = 0f;
+                return;
+            }
+            if (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "TestRoom" && sceneName != "Bootstrap") return;
+            Cursor.lockState = CursorLockMode.Locked;
+            Cursor.visible = false;
             if (motor != null) motor.enabled = false;
             transform.SetPositionAndRotation(sceneName == "JumpMap" ? new Vector3(0f, 2f, 0f) : Vector3.zero, Quaternion.identity);
             verticalSpeed = 0f;
@@ -76,7 +87,7 @@ namespace Semicolon.Core
         {
             if (!IsSpawned) return;
             if (!IsOwner) { transform.SetPositionAndRotation(Vector3.Lerp(transform.position, sharedPosition.Value, Time.deltaTime * 15), Quaternion.Slerp(transform.rotation, sharedRotation.Value, Time.deltaTime * 15)); return; }
-            if (Role == PlayerRole.PC) DrivePc();
+            if (Role == PlayerRole.PC && motor.enabled) DrivePc();
             if (Vector3.Distance(sharedPosition.Value, transform.position) > .01f) sharedPosition.Value = transform.position;
             if (Quaternion.Angle(sharedRotation.Value, transform.rotation) > .5f) sharedRotation.Value = transform.rotation;
         }
@@ -110,8 +121,8 @@ namespace Semicolon.Core
             string currentScene = SceneManager.GetActiveScene().name;
             if (!IsServer || Role != PlayerRole.VR || rpcParams.Receive.SenderClientId != OwnerClientId ||
                 NetworkManager.ConnectedClientsIds.Count != 2 ||
-                (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "TestRoom" && sceneName != "Bootstrap") ||
-                (restart ? (currentScene != "JumpMap" && currentScene != "PuzzleStation") || sceneName != currentScene : sceneName == currentScene) ||
+                (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "BattleArena" && sceneName != "TestRoom" && sceneName != "Bootstrap") ||
+                (restart ? (currentScene != "JumpMap" && currentScene != "PuzzleStation" && currentScene != "BattleArena") || sceneName != currentScene : sceneName == currentScene) ||
                 !Application.CanStreamedLevelBeLoaded(sceneName) ||
                 (lastSceneRequestTime > 0f && Time.time - lastSceneRequestTime < .2f)) return;
             var result = NetworkManager.SceneManager.LoadScene(sceneName, LoadSceneMode.Single);
