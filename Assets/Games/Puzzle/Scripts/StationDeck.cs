@@ -498,6 +498,18 @@ namespace Semicolon.Games.Puzzle
         {
             if(!Ready || !game.IsSpawned || !game.IsHost || Event.current.type!=EventType.Repaint) return;
             if(game.TryGetComponent<ValveConsole>(out var console) && console.Visible) return;
+            bool ending=game.Result.Value!=PuzzleResult.None;
+            float elapsed=ending?finale.Age:game.LaunchFadeStart>=0?Time.unscaledTime-game.LaunchFadeStart:-1f;
+            if(!ending || elapsed>=PuzzleManager.FadeOut)DrawHud();
+            if(elapsed<0 || elapsed>=1f)return;
+            float opacity=elapsed<PuzzleManager.FadeOut
+                ?Mathf.SmoothStep(0,1,elapsed/PuzzleManager.FadeOut)
+                :Mathf.SmoothStep(1,0,(elapsed-.48f)/.52f);
+            Fill(new(0,0,Screen.width,Screen.height),new Color(0,0,0,opacity));
+        }
+
+        void DrawHud()
+        {
             text ??= new GUIStyle(GUI.skin.label){alignment=TextAnchor.MiddleCenter,font=storyFont,fontStyle=FontStyle.Normal,padding=new RectOffset()};
             float scale=Mathf.Min(Screen.width/1100f,Screen.height/640f);
             if(scale<=0) return;

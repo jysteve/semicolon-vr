@@ -236,6 +236,7 @@ namespace Semicolon.Games.Puzzle
                 if (gameState.Phase.Value != MatchPhase.Playing) { Debug.LogWarning("[Puzzle] 2인 접속이 필요합니다.", this); return; }
             }
 
+            LaunchFadeStart=-1f;
             Practice.Value=Briefing;
             IntroUntil.Value=0;
             if(Practice.Value)
@@ -256,6 +257,9 @@ namespace Semicolon.Games.Puzzle
             remoteUntil=PracticeEnd.Value;
         }
 
+        internal const float FadeOut=.36f;
+        internal float LaunchFadeStart { get; private set; } = -1f;
+
         void PracticeTick()
         {
             bool press=Keyboard.current?.enterKey.isPressed==true;
@@ -266,6 +270,8 @@ namespace Semicolon.Games.Puzzle
             VrReady.Value=Solo?1:Advance(VrReady.Value,gripReleased && pinch);
             if(PcReady.Value<1 || VrReady.Value<1)return;
             if(!PracticeComplete){FinishPractice();return;}
+            if(LaunchFadeStart<0)LaunchFadeStart=Time.unscaledTime;
+            if(Time.unscaledTime-LaunchFadeStart<FadeOut)return;
             Practice.Value=false;
             PracticeEnd.Value=0;
             BeginPuzzle();
