@@ -32,7 +32,7 @@ namespace Semicolon.Games.Puzzle
         string ResultStatus()
         {
             float t=Time.time-resultTime;
-            if(t>=11.6f)return $"별 {game.Stars}개    남은 시간 {game.RemainingSeconds.Value}초    실수 {game.Mistakes.Value}회    R: 다시 도전";
+            if(t>=11.6f)return PuzzleCopy.Score(game);
             if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<11.6f?"착륙 중":"달 착륙 완료";
             return t<5?"기압 위험":t<8?"착륙 중지":t<11.6f?"구조 신호 송신":"구조 대기";
         }
@@ -472,7 +472,7 @@ namespace Semicolon.Games.Puzzle
                 status.characterSize=.042f*.18f;
                 footer.characterSize=.035f*.18f;
             }
-            if (!game.Running.Value) { footer.text=""; foreach (var code in codes) code.text="--"; }
+            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=11.6f?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
             {

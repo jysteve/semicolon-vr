@@ -433,11 +433,12 @@ namespace Semicolon.Games.Puzzle
                 if(t>=11.6f)
                 {
                     PuzzleStyle.Card(new(mid-341,h-236,682,215),Dark,26);
-                    Label(new(mid-328,h-227,656,48),won?"달 착륙 성공":"착륙 중단  ·  구조 대기",33,won?PuzzleStyle.Success:Red);
+                    float settle=Mathf.Clamp01((t-11.6f)/.36f);
+                    Label(new(mid-328,h-227+6*(1-settle),656,48),won?PuzzleCopy.Win:PuzzleCopy.Fail,won?28:23,won?PuzzleStyle.Success:Red);
                     for(int n=0;n<3;n++) Star(mid+(n-1)*57,h-154,n<game.Stars);
-                    Label(new(mid-316,h-126,632,40),PuzzleCopy.Score(game),24,PuzzleStyle.Cream);
-                    PuzzleStyle.Card(new(mid-140,h-84,280,52),PuzzleStyle.Focus,18);
-                    Label(new(mid-140,h-84,280,52),PuzzleCopy.Retry,29,Dark);
+                    Label(new(mid-330,h-130,660,46),PuzzleCopy.Score(game),28,PuzzleStyle.Cream);
+                    PuzzleStyle.Card(new(mid-164,h-84,328,52),PuzzleStyle.Focus,18);
+                    Label(new(mid-164,h-84,328,52),PuzzleCopy.Retry,30,Dark);
                     GUI.matrix=old;
                     return;
                 }
