@@ -172,6 +172,17 @@ namespace Semicolon.Games.Puzzle
             Part(new(x,-.48f,z),new(.715f,.21f,.32f),Pearl);
         }
 
+        readonly List<(TextMesh label,int index)> plates=new();
+        public void RefreshCodes()
+        {
+            var manager=GetComponentInParent<PuzzleManager>();
+            foreach(var plate in plates)plate.label.text=manager.SectorCode(plate.index);
+        }
+
+        public static bool Inset(int i)=>i==0 || i==3;
+        public static Vector3 PanelPoint(int i)=>i==4?new(1.31f*Width,.47f,BridgeDoor.Plane+5.62f):
+            new(Side(i)*Width*(Inset(i)?1.49f:1.28f),.65f,Bay(i));
+
         void Code(int index,Vector3 position,int face)
         {
             var t=new GameObject("Section code").AddComponent<TextMesh>();
@@ -182,6 +193,7 @@ namespace Semicolon.Games.Puzzle
             t.fontSize=64;
             t.characterSize=.039f;
             t.color=PuzzleStyle.Cream;
+            plates.Add((t,index));
             t.text=GetComponentInParent<PuzzleManager>().SectorCode(index);
             t.GetComponent<MeshRenderer>().sharedMaterial=instrumentText;
         }
@@ -190,6 +202,26 @@ namespace Semicolon.Games.Puzzle
         {
             int s=Side(i);
             float z=Bay(i), x=s*1.94f;
+            if(Inset(i))
+            {
+                Part(new(s*1.72f,.45f,z),new(.25f,2.7f,2.35f),Iron);
+                Part(new(s*1.58f,.65f,z),new(.06f,1.58f,1.86f),Void);
+                foreach(int edge in new[]{-1,1})
+                {
+                    Part(new(s*1.54f,.65f+edge*.78f,z),new(.04f,.04f,1.86f),Silver);
+                    Code(i,new(s*1.51f,1.23f,z+edge*.55f),edge);
+                    plates[plates.Count-1].label.transform.localRotation=Quaternion.Euler(0,s*90,0);
+                }
+                for(int j=0;j<4;j++)
+                {
+                    float pin=z+(j-1.5f)*.37f;
+                    Part(new(s*1.54f,.56f,pin),new(.05f,.92f,.19f),Iron);
+                    Part(new(s*1.52f,.55f,pin),new(.03f,.65f,.045f),j%2==0?Amber:Silver);
+                    foreach(int end in new[]{-1,1})
+                        Part(new(s*1.52f,.55f+end*.35f,pin),new(.04f,.1f,.14f),Teal,0,.45f);
+                }
+                return;
+            }
             Part(new(x,.47f,z),new(.52f,2.73f,2.25f),Void);
             Part(new(s*1.65f,.47f,z),new(.10f,2.52f,2.06f),Silver);
             Part(new(s*1.58f,.64f,z),new(.07f,1.77f,1.87f),Iron);

@@ -24,6 +24,25 @@ namespace Semicolon.Games.Puzzle
         AudioClip beep, hiss;
         LineRenderer[] jets;
         Material vapor;
+        LineRenderer outline;
+        string LookHint=>Site==4?"오른쪽 계기판을 바라보세요":TransitHull.Side(Site)<0?"왼쪽 장치를 바라보세요":"오른쪽 장치를 바라보세요";
+
+        bool FocusPanel()
+        {
+            Vector3 center=TransitHull.PanelPoint(Site);
+            Vector3 delta=center-view.transform.position;
+            bool bridge=Site==4;
+            if(delta.sqrMagnitude>12.25f || Mathf.Abs(Offset)>2.65f ||
+                (bridge && delta.z<0) || Vector3.Dot(view.transform.forward,delta.normalized)<.86f)return false;
+            Vector3 side=bridge?Vector3.right*.58f:Vector3.forward*.94f;
+            Vector3 up=Vector3.up*(bridge?.30f:TransitHull.Inset(Site)?.8f:1f);
+            outline.SetPosition(0,center-side-up);
+            outline.SetPosition(1,center-side+up);
+            outline.SetPosition(2,center+side+up);
+            outline.SetPosition(3,center+side-up);
+            outline.enabled=true;
+            return true;
+        }
         float nextTone;
         int lastCue=-1;
         PuzzleResult observed;
@@ -99,6 +118,14 @@ namespace Semicolon.Games.Puzzle
             beep.SetData(samples,0);
             vapor=new Material(Resources.Load<Material>("QuestPanelBase"));
             vapor.SetColor("_BaseColor",new Color(.65f,.91f,1));
+            outline=new GameObject("Focused equipment").AddComponent<LineRenderer>();
+            outline.transform.SetParent(transform,false);
+            outline.sharedMaterial=vapor;
+            outline.useWorldSpace=true;
+            outline.loop=true;
+            outline.positionCount=4;
+            outline.startWidth=outline.endWidth=.018f;
+            outline.enabled=false;
             jets=new LineRenderer[24];
             for(int i=0;i<jets.Length;i++)
             {
@@ -232,6 +259,7 @@ namespace Semicolon.Games.Puzzle
                 {
                     walked=false;
                     roundSeed=game.Seed.Value;
+                    hull.RefreshCodes();
                     AlertSector=-1;
                 }
             }
@@ -267,6 +295,7 @@ namespace Semicolon.Games.Puzzle
                 }
                 else { alarm.Stop(); hull.Signal(-1,0); }
             }
+            outline.enabled=false;
             SoundCue();
             float left=Flash;
             var jolt=MissionFinale.Turbulence(Time.unscaledTime,game.Seed.Value%997);
@@ -291,7 +320,7 @@ namespace Semicolon.Games.Puzzle
             float age=ShockDuration*(1-Flash);
             hull.Power(age<.3f ? .22f : .72f);
             walked |= view.transform.position.z>.6f;
-            Located |= Mathf.Abs(Offset)<=2.65f;
+            Located |= !preview && FocusPanel();
             if(Located && !game.Unlocked.Value && !game.PracticeComplete) game.UnlockAt(next);
             bool urgent=!game.Practice.Value && game.TimeLeft<=15;
             if(!game.Practice.Value && Time.time>=nextTone)
@@ -546,7 +575,7 @@ namespace Semicolon.Games.Puzzle
                 PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
                 Label(new(mid-300,h-176,600,33),PuzzleCopy.Practice,21,PuzzleStyle.Focus);
                 string instruction=Located?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 Quest 팀원에게 알려 주세요"):
-                    !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":"표시된 장치를 바라보세요";
+                    !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":LookHint;
                 Label(new(mid-300,h-132,600,45),instruction,23,PuzzleStyle.Cream);
                 Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   집기 {game.VrReady.Value:P0}",17,Cyan);
                 GUI.matrix=old;
@@ -555,7 +584,7 @@ namespace Semicolon.Games.Puzzle
             PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);
             Label(new(mid-306,h-85,306,28),$"REPAIRED   {game.Solved.Value} / {game.Target}",17,Cyan);
             Label(new(mid,h-85,306,28),$"ERRORS   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);
-            string hint=!running?"R  시작    ·    두 사람이 준비되면 시작합니다.":PuzzleCopy.Move;
+            string hint=running && !Located && Mathf.Abs(Offset)<=2.65f?LookHint:!running?"R  시작    ·    두 사람이 준비되면 시작합니다.":PuzzleCopy.Move;
             if(running && Located)
             {
                 if(mode==2)

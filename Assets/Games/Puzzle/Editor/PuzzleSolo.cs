@@ -334,7 +334,10 @@ namespace Semicolon.Games.Puzzle
                 Expect(Mathf.Abs(pc.transform.position.z-z)<.15f,"walk metre "+z);
                 if (z==TransitHull.Bay(deck.AlertSector)-2)
                 {
+                    pc.transform.forward=(TransitHull.PanelPoint(deck.Site)-pc.transform.position).normalized;
+                    yield return null;
                     sawLeak=deck.Located;
+                    pc.transform.rotation=Quaternion.identity;
                     if(System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
                         yield return Capture(Camera.allCameras.Single(),"breach");
                 }
@@ -382,6 +385,11 @@ namespace Semicolon.Games.Puzzle
                     motor.Move(Vector3.forward*(TransitHull.Bay(deck.Site)-pc.transform.position.z));
                     yield return null;
                     yield return null;
+                    var aim=TransitHull.PanelPoint(deck.Site)-pc.transform.position;
+                    pc.transform.forward=new Vector3(aim.x,0,aim.z);
+                    yield return null;
+                    yield return null;
+                    pc.transform.rotation=Quaternion.identity;
                     Expect(deck.Located && m.Unlocked.Value,"unlock step "+i);
                     if(i==1)
                     {

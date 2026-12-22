@@ -95,7 +95,8 @@ Shader "Puzzle/OrbitView"
       float head=frac(h+_Time.y*(1.5+h));
       float streak=smoothstep(0,.025,head-radial)*(1-smoothstep(.025,.12+.34*h,head-radial));
       streak*=exp(-90*pow(abs(frac(spoke)-.5),2))*smoothstep(.055,.29,radial);
-      sky+=_Warp*(float3(.025,.095,.24)+streak*lerp(float3(.1,.4,1),float3(.8,1,1),h)*3);
+      sky*=lerp(1.0,.28,saturate(_Warp));
+      sky+=_Warp*(float3(.003,.009,.024)+streak*lerp(float3(.06,.23,.52),float3(.44,.65,.8),h));
     }
     if(_Ending>1.5)
     {

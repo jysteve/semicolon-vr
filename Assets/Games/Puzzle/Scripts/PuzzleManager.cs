@@ -15,7 +15,7 @@ namespace Semicolon.Games.Puzzle
     {
         [Header("퍼즐 데이터")]
         [SerializeField] private ValveDefinition[] valves;
-        [Tooltip("valves와 같은 개수. 예: A-1, B-2, C-3, D-4")]
+        [Tooltip("valves와 같은 개수. 예: A-7, C-7, D-3, A-3")]
         [SerializeField] private string[] sectorCodes;
         [SerializeField] private CoopGameState gameState;
 
@@ -103,7 +103,7 @@ namespace Semicolon.Games.Puzzle
         public readonly NetworkVariable<int> RemainingSeconds=new();
         public int Stars=>Result.Value==PuzzleResult.Won?Mathf.Clamp(3-Mistakes.Value,1,3):0;
         public float TimeLeft => Mathf.Max(0f, (float)(RoundEndTime.Value - NetworkManager.ServerTime.Time));
-        public string SectorCode(int sector) => sector >= 0 && sector < sectorCodes.Length ? sectorCodes[sector] : "-";
+        public string SectorCode(int sector) => sector >= 0 && sector < sectorCodes.Length ? sectorCodes[Shuffle(Seed.Value ^ 9321,sectorCodes.Length)[sector]] : "-";
         public ValveDefinition Valve(int index) => valves[index];
 
         // VR 콘솔의 안내판용: 같은 Seed에서 모든 기기가 같은 짝짓기를 계산한다.
