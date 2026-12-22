@@ -129,6 +129,7 @@ namespace Semicolon.Games.Puzzle
         TextMesh footer, relay;
         int mode=-1, seed, selected = -1;
         float lastPress = -1;
+        PuzzleHands hands;
         bool aligned, aimed;
         Quaternion originRotation;
         Vector3 origin;
@@ -318,6 +319,7 @@ namespace Semicolon.Games.Puzzle
             eye.clearFlags=CameraClearFlags.SolidColor;
             eye.backgroundColor=new Color(.01f,.023f,.05f);
             if (game.SoloTest) return;
+            hands=gameObject.AddComponent<PuzzleHands>();
             lobby=FindAnyObjectByType<QuestConnectionPanel>();
             if (lobby)
             {
@@ -408,6 +410,7 @@ namespace Semicolon.Games.Puzzle
                     tracked=true;
                     break;
                 }
+                if(hands)hands.Draw(tracked,origin,originRotation);
                 if(game.Briefing || (intro && intro.gameObject.activeSelf)) InstructionScreen();
                 bool pinching=false;
                 aimed=false;
@@ -531,6 +534,7 @@ namespace Semicolon.Games.Puzzle
         void OnDestroy()
         {
             if (pc && Visible) Preview(false);
+            if(hands)Destroy(hands);
             if (lobby) lobby.enabled=true;
             foreach (var obj in hidden) if (obj) obj.SetActive(true);
             if (board) Destroy(board.gameObject);
