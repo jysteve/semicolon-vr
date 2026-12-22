@@ -14,6 +14,3 @@ UserSettings/
 *.user
 *.apk
 *.app/
-*.slnx
-.utmp/
-Assets/netcode-build-assets-temp*

@@ -35,28 +35,31 @@ namespace Semicolon.Core
         private void OnGUI()
         {
             if (Application.platform == RuntimePlatform.Android || Application.platform == RuntimePlatform.IPhonePlayer) return;
-            GUILayout.BeginArea(new Rect(15, 15, 300, 340), GUI.skin.box);
+            GUILayout.BeginArea(new Rect(15, 15, 300, 280), GUI.skin.box);
             GUILayout.Label("Semicolon LAN Test");
             GUILayout.Label(session == null ? "No session" : session.Status);
             if (session != null) GUILayout.Label("Host IP: " + session.LocalAddress + ":" + session.Port);
             GUILayout.Label("Players: " + (NetworkManager.Singleton == null ? 0 : NetworkManager.Singleton.ConnectedClientsIds.Count));
-            GUILayout.Label("Scene: " + SceneManager.GetActiveScene().name);
-            if (NetworkManager.Singleton == null || !NetworkManager.Singleton.IsListening)
+            address = GUILayout.TextField(address);
+            portText = GUILayout.TextField(portText);
+            if (session != null && ushort.TryParse(portText, out var port))
             {
-                address = GUILayout.TextField(address);
-                portText = GUILayout.TextField(portText);
-                if (session != null && ushort.TryParse(portText, out var port))
-                {
-                    session.HostAddress = address; session.Port = port;
-                    if (GUILayout.Button("Start PC Host")) session.StartHost();
-                }
+                session.HostAddress = address; session.Port = port;
+                if (GUILayout.Button("Start PC Host")) session.StartHost();
+                if (GUILayout.Button("Connect Client")) session.StartClient();
+                if (GUILayout.Button("Disconnect")) session.Stop();
             }
-            var gameState = FindAnyObjectByType<CoopGameState>();
+            var gameState = FindFirstObjectByType<CoopGameState>();
             if (NetworkManager.Singleton != null && NetworkManager.Singleton.IsHost &&
-                NetworkManager.Singleton.ConnectedClientsIds.Count == 2)
-                GUILayout.Label("Quest player selects the map.");
+                NetworkManager.Singleton.ConnectedClientsIds.Count == 2 &&
+                GUILayout.Button("Load Test Room"))
+                NetworkManager.Singleton.SceneManager.LoadScene("TestRoom", LoadSceneMode.Single);
             if (gameState != null)
+            {
                 GUILayout.Label("Game: " + gameState.Phase.Value);
+                if (GUILayout.Button("Start game")) gameState.Begin();
+                if (GUILayout.Button("Restart")) gameState.Restart();
+            }
             GUILayout.EndArea();
         }
     }
