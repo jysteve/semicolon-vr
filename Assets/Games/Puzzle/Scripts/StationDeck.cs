@@ -245,6 +245,9 @@ namespace Semicolon.Games.Puzzle
 
         void Label(Rect rect,string value,int size,Color color)
         {
+            bool ascii=value.Length>0;
+            for(int i=0;i<value.Length && ascii;i++)ascii=value[i]<128;
+            text.font=ascii?PuzzleStyle.Display:storyFont;
             text.fontSize=size;
             text.normal.textColor=color;
             GUI.Label(rect,value,text);
@@ -306,9 +309,9 @@ namespace Semicolon.Games.Puzzle
             {
                 float top=h-220;
                 PuzzleStyle.Card(new(mid-433,top,866,164),PuzzleStyle.Cream,28);
-                Label(new(mid-400,top+13,202,32),"달 기지  /  긴급 교신",21,Dark);
-                Label(new(mid-418,top+52,836,87),Transmission(game.BriefingTime),26,Dark);
-                for(int j=0;j<18;j++)Fill(new(mid-334+j,top+159+j,36-2*j,2),PuzzleStyle.Cream);
+                Label(new(mid-400,top+13,202,32),"달 기지  /  긴급 교신",20,Cyan);
+                Label(new(mid-418,top+52,836,87),Transmission(game.BriefingTime),24,PuzzleStyle.Cream);
+                for(int j=0;j<18;j++)Fill(new(mid-334+j,top+159+j,36-2*j,2),PuzzleStyle.Glass);
                 text.font=storyFont;
                 return;
             }
@@ -320,11 +323,11 @@ namespace Semicolon.Games.Puzzle
                 float x=mid+(pc?-240:240);
                 bool ready=(pc?game.PcReady.Value:game.VrReady.Value)>=1;
                 PuzzleStyle.Card(new(x-229,y-220,458,228),PuzzleStyle.Cream,26);
-                Label(new(x-207,y-204,222,40),pc?"PC  ·  현장 탐색":"Quest  ·  장치 조작",26,Dark);
+                Label(new(x-207,y-204,222,40),pc?"PC  ·  현장 탐색":"Quest  ·  장치 조작",24,PuzzleStyle.Cream);
                 PuzzleStyle.Card(new(x+48,y-204,151,40),ready?PuzzleStyle.Success:PuzzleStyle.Ink,15);
                 Label(new(x+48,y-204,151,40),ready?"준비 완료":"준비 중",21,ready?Dark:PuzzleStyle.Cream);
-                Label(new(x-215,y-148,430,68),pc?"이동 WASD · 시점 마우스\n문 열기 E · 달리기 Shift":PuzzleCopy.Quest,20,Dark);
-                Label(new(x-217,y-79,434,68),pc?PuzzleCopy.Report.Replace("순서, ","순서,\n"):"PC 팀원의 안내를 기다려 주세요.",18,Dark);
+                Label(new(x-215,y-148,430,68),pc?"이동 WASD · 시점 마우스\n문 열기 E · 달리기 Shift":PuzzleCopy.Quest,19,PuzzleStyle.Cream);
+                Label(new(x-217,y-79,434,68),pc?PuzzleCopy.Report.Replace("순서, ","순서,\n"):"PC 팀원의 안내를 기다려 주세요.",17,PuzzleStyle.Cream);
             }
             Label(new(mid-480,y+21,960,40),PuzzleCopy.Rules,20,Cyan);
             for(int side=0;side<2;side++)
@@ -430,7 +433,7 @@ namespace Semicolon.Games.Puzzle
             string status=running?(Located?(mode==0?game.SectorCode(AlertSector):mode==1?game.SequenceText:"항로 설정"):
                 (Offset*view.transform.forward.z<0?"뒤로 도세요":Site==4?"조종실":PuzzleCopy.Find)):
                 lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
-            Label(new(mid-146,28,292,58),status,Located?43:29,accent);
+            Label(new(mid-146,28,292,58),status,Located?36:27,accent);
             Label(new(mid+149,27,122,23),"TIME LEFT",18,Cyan);
             Label(new(mid+149,48,122,38),running?$"{seconds/60:00}:{seconds%60:00}":"--:--",30,running&&seconds<=10?Red:PuzzleStyle.Cream);
             PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);

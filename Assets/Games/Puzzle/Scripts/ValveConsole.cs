@@ -203,9 +203,12 @@ namespace Semicolon.Games.Puzzle
             dark = Paint(PuzzleStyle.Panel);
             rim = Paint(PuzzleStyle.Ink);
             light = Paint(Color.white);
-            cyan = Paint(new Color(.35f,.95f,.91f));
-            Part(board,new(0,0,.09f),new(1.65f,1.24f,.08f),rim);
-            Part(board,new(0,0,.04f),new(1.6f,1.19f,.035f),dark);
+            cyan = Paint(PuzzleStyle.Cyan);
+            var glass=new Material(Resources.Load<Shader>("PuzzleGlass"));
+            glass.SetColor("_BaseColor",PuzzleStyle.Glass);
+            glass.SetColor("_Edge",PuzzleStyle.Edge);
+            materials.Add(glass);
+            Part(board,new(0,0,.04f),new(1.65f,1.24f,.035f),glass);
             Part(board,new(0,.33f,0),new(1.46f,.005f,.01f),cyan);
             status = Label(new(0,.447f,-.01f),.046f,new Color(.55f,1,.95f));
             footer=Label(new(0,-.555f,-.01f),.038f,Color.white);
@@ -223,6 +226,8 @@ namespace Semicolon.Games.Puzzle
             {
                 var pos = Anchor(i,valves.Length)-Vector3.forward*Depth;
                 codes[i]=Label(new(pos.x,.155f,-.01f),.092f,Color.white);
+                codes[i].font=PuzzleStyle.Display;
+                codes[i].GetComponent<MeshRenderer>().sharedMaterial=PuzzleStyle.Display.material;
                 codes[i].text="--";
                 var wheel = new GameObject("Valve "+(i+1)).transform;
                 wheel.SetParent(board,false);
@@ -266,7 +271,7 @@ namespace Semicolon.Games.Puzzle
                 intro.SetParent(board,false);
                 Part(intro,new(0,.12f,.06f),new(1.66f,.58f,.025f),rim);
                 Part(intro,new(0,.12f,.04f),new(1.62f,.54f,.025f),dark);
-                message=Label(new(0,.12f,0),.034f,Color.white);
+                message=Label(new(0,.12f,0),.027f,Color.white);
                 message.transform.SetParent(intro,false);
                 introFont=PuzzleStyle.Face;
                 if(introFont)
@@ -274,7 +279,7 @@ namespace Semicolon.Games.Puzzle
                     message.font=introFont;
                     message.GetComponent<Renderer>().sharedMaterial=introFont.material;
                 }
-                skip=Label(new(0,-.25f,0),.022f,Color.white);
+                skip=Label(new(0,-.25f,0),.017f,Color.white);
                 skip.transform.SetParent(intro,false);
                 skip.font=message.font;
                 skip.GetComponent<Renderer>().sharedMaterial=message.GetComponent<Renderer>().sharedMaterial;

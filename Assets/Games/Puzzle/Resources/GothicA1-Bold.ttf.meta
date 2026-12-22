@@ -1,5 +1,5 @@
 fileFormatVersion: 2
-guid: 79119f54740be47198d2be2012489927
+guid: b36d2e8ae0b74749a240abc91a81f539
 TrueTypeFontImporter:
   externalObjects: {}
   serializedVersion: 4
@@ -9,7 +9,7 @@ TrueTypeFontImporter:
   characterPadding: 1
   includeFontData: 1
   fontNames:
-  - Jua
+  - Gothic A1
   fallbackFontReferences: []
   customCharacters: 
   fontRenderingMode: 0
