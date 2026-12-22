@@ -36,6 +36,13 @@ namespace Semicolon.Games.Puzzle
         float start;
         public const float Cut=5f;
         public float Age=>Time.time-start;
+        public static Vector3 Turbulence(float t,float seed)
+        {
+            float Channel(float offset,float hz)=>
+                1.7f*(Mathf.PerlinNoise(seed+offset,t*hz)-.5f)+
+                .73f*(Mathf.PerlinNoise(seed+offset+.37f,t*hz*2.13f)-.5f);
+            return new Vector3(Channel(3.8f,9.4f),Channel(9.2f,13.7f)*.81f,Channel(23.1f,7.6f)*.6f);
+        }
         public Vector3 Impact {get;private set;}
 
         Transform Piece(Transform parent,PrimitiveType kind,Vector3 pos,Vector3 size,string hex,float tilt=0)
@@ -177,7 +184,7 @@ namespace Semicolon.Games.Puzzle
             {
                 float strength=won?.028f*Mathf.Exp(-Age*1.8f):
                     (.065f+.105f*Mathf.SmoothStep(0,1,Age/3f))*Mathf.Clamp01((Cut-Age)*1.5f);
-                Impact=new Vector3(Mathf.Sin(Age*29),.71f*Mathf.Cos(Age*24),.42f*Mathf.Sin(Age*18))*strength;
+                Impact=Turbulence(Age,Mathf.Repeat(start,173))*strength;
                 return;
             }
             if(!shot)Build();

@@ -116,14 +116,40 @@ namespace Semicolon.Games.Puzzle
         CharacterController runner;
         Vector3 lastStep;
         float sprint, normalFov, stepPhase;
-        float RunPC(bool preview)
+        AudioSource boots;
+        AudioClip footfall;
+        Vector3 gait;
+        float stepWeight;
+        void BootSound()
         {
-            if(!runner || !view)return 0;
+            boots=gameObject.AddComponent<AudioSource>();
+            boots.playOnAwake=false;
+            const int rate=24000;
+            var samples=new float[rate/4];
+            var random=new System.Random(735);
+            float low=0;
+            for(int i=0;i<samples.Length;i++)
+            {
+                float t=i/(float)rate;
+                low+=.19f*((float)random.NextDouble()*2-1-low);
+                float toe=Mathf.Max(0,t-.046f);
+                samples[i]=Mathf.Clamp01(t*600)*(
+                    .42f*Mathf.Sin(6.283f*(118-132*t)*t)*Mathf.Exp(-29*t)+
+                    low*(.9f*Mathf.Exp(-68*t)+.42f*Mathf.Exp(-50*toe)*Mathf.Clamp01(toe*600))+
+                    .073f*Mathf.Sin(6.283f*426*t)*Mathf.Exp(-21*t));
+            }
+            footfall=AudioClip.Create("Deck contact",samples.Length,1,rate,false);
+            footfall.SetData(samples,0);
+        }
+
+        Vector3 RunPC(bool preview)
+        {
+            if(!runner || !view)return Vector3.zero;
             Vector3 stride=runner.transform.position-lastStep;
             stride.y=0;
             var kb=Keyboard.current;
             float dt=Time.deltaTime;
-            bool active=game.Running.Value && !game.PracticeComplete && !preview &&
+            bool active=game.Result.Value==PuzzleResult.None && !game.Briefing && !game.PracticeComplete && !preview &&
                 runner.enabled && runner.isGrounded && dt>0 && kb!=null;
             bool moving=active && (kb.wKey.isPressed || kb.sKey.isPressed || kb.aKey.isPressed || kb.dKey.isPressed)
                 && stride.sqrMagnitude>.0000001f && stride.magnitude<=dt*8;
@@ -135,9 +161,30 @@ namespace Semicolon.Games.Puzzle
             float distance=Vector3.ProjectOnPlane(runner.transform.position-lastStep,Vector3.up).magnitude;
             lastStep=runner.transform.position;
             view.fieldOfView=normalFov+7*sprint;
-            if(!moving || !game.cameraBob)return 0;
-            stepPhase+=distance*3.4f;
-            return Mathf.Sin(stepPhase)*.011f*Mathf.Clamp01(distance/(dt*6.4f));
+            float speed=moving?distance/dt:0;
+            if(moving)
+            {
+                float previous=stepPhase;
+                stepPhase+=distance/Mathf.Lerp(1.65f,2.05f,sprint);
+                if(Mathf.FloorToInt(previous)!=Mathf.FloorToInt(stepPhase))
+                {
+                    boots.pitch=(Mathf.FloorToInt(stepPhase)%2==0?.95f:1.04f)+sprint*.08f;
+                    boots.PlayOneShot(footfall,.29f+sprint*.13f);
+                }
+            }
+            if(!game.cameraBob || preview || game.Briefing || game.Result.Value!=PuzzleResult.None)
+            {
+                stepWeight=0;
+                return gait=Vector3.zero;
+            }
+            stepWeight=Mathf.MoveTowards(stepWeight,Mathf.Clamp01(speed/4),dt*8);
+            float phase=stepPhase*Mathf.PI;
+            float contact=Mathf.Repeat(stepPhase,1);
+            float roll=Mathf.Sin(phase-.37f);
+            float rise=.032f*Mathf.Sin(contact*Mathf.PI)-.016f-.012f*Mathf.Exp(-contact*12);
+            var target=new Vector3(.023f*roll,rise,.012f*Mathf.Sin(2*phase-.5f));
+            gait=Vector3.Lerp(gait,target*stepWeight*(1+.42f*sprint),1-Mathf.Exp(-dt*26));
+            return gait;
         }
 
         int roundSeed;
@@ -153,6 +200,7 @@ namespace Semicolon.Games.Puzzle
                 if (!view) return;
                 rest=view.transform.localPosition;
                 normalFov=view.fieldOfView;
+                BootSound();
                 runner=pc.GetComponent<CharacterController>();
                 var motor = pc.GetComponent<CharacterController>();
                 motor.enabled = false;
@@ -172,7 +220,8 @@ namespace Semicolon.Games.Puzzle
                 controller.enabled=false;
                 controller.transform.SetPositionAndRotation(Vector3.zero,Quaternion.identity);
                 controller.enabled=true;
-                sprint=stepPhase=0;
+                sprint=stepPhase=stepWeight=0;
+                gait=Vector3.zero;
                 lastStep=controller.transform.position;
                 view.transform.localRotation=Quaternion.identity;
                 Located=false;
@@ -215,8 +264,8 @@ namespace Semicolon.Games.Puzzle
             }
             SoundCue();
             float left=Flash;
-            float phase=(ShockDuration-left*ShockDuration)*42;
-            view.transform.localPosition=rest+Vector3.up*RunPC(preview)+left*left*new Vector3(.066f*Mathf.Sin(phase),.046f*Mathf.Sin(phase*1.37f),.028f*Mathf.Sin(phase*.73f));
+            var jolt=MissionFinale.Turbulence(Time.unscaledTime,game.Seed.Value%997);
+            view.transform.localPosition=rest+RunPC(preview)+left*left*.112f*jolt;
             if(next<0)
             {
                 view.transform.localPosition+=finale.Impact;
@@ -265,6 +314,8 @@ namespace Semicolon.Games.Puzzle
             if(vapor) Destroy(vapor);
             if(beep) Destroy(beep);
             if(hiss) Destroy(hiss);
+            if(boots)Destroy(boots);
+            if(footfall)Destroy(footfall);
         }
 
         static Color Cyan=>PuzzleStyle.Cyan;
@@ -461,7 +512,7 @@ namespace Semicolon.Games.Puzzle
                 Label(new(mid-123,h*.62f,246,40),Door.Prompt,17,Cyan);
             }
             if(Flash>0)
-                GUI.matrix*=Matrix4x4.Translate(new Vector3(Flash*3*Mathf.Sin(35*Time.time),Flash*2*Mathf.Cos(27*Time.time),0));
+                GUI.matrix*=Matrix4x4.Translate(new Vector3(Flash*4*MissionFinale.Turbulence(Time.unscaledTime,21).x,Flash*3*MissionFinale.Turbulence(Time.unscaledTime,21).y,0));
             Map(w,h);
             bool running=AlertSector>=0;
             int seconds=Mathf.CeilToInt(game.TimeLeft);

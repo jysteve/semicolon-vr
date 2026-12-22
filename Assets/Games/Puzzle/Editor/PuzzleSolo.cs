@@ -423,8 +423,13 @@ namespace Semicolon.Games.Puzzle
             Expect(m.Result.Value == PuzzleResult.Lost && m.Mistakes.Value == 3, "mistakes");
             if(System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
             {
-                yield return new WaitForSeconds(2.25f);
-                Expect(Camera.allCameras.Single()==pc.GetComponentInChildren<Camera>() && m.GetComponent<MissionFinale>().Impact.magnitude>.02f,"pressure loss in cabin");
+                float peak=0;
+                for(float until=Time.time+2.25f;Time.time<until;)
+                {
+                    peak=Mathf.Max(peak,m.GetComponent<MissionFinale>().Impact.magnitude);
+                    yield return null;
+                }
+                Expect(Camera.allCameras.Single()==pc.GetComponentInChildren<Camera>() && peak>.02f,"pressure loss in cabin");
                 yield return Capture(Camera.allCameras.Single(),"failure");
                 yield return new WaitForSeconds(6);
                 Expect(Camera.allCameras.Single().name=="Mission camera","abort camera");

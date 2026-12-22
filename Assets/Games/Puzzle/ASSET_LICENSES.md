@@ -5,3 +5,5 @@
 - [Gothic A1 Bold](https://github.com/google/fonts/tree/main/ofl/gothica1) · HanYang I&C · [SIL OFL 1.1 전문](Resources/gothica1-OFL.txt)
 - [Audiowide Regular](https://github.com/google/fonts/tree/main/ofl/audiowide) · Brian J. Bonislawsky DBA Astigmatic · [SIL OFL 1.1 전문](Resources/audiowide-OFL.txt)
 - 원본 TTF를 변경 없이 포함한다. 재배포 시 저작권 및 라이선스 전문을 동봉한다.
+
+- 발 디딤 효과음은 StationDeck에서 직접 합성한다. 외부 음원은 사용하지 않는다.
