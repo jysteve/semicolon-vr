@@ -501,7 +501,7 @@ namespace Semicolon.Games.Puzzle
                     !game.Unlocked.Value?PuzzleCopy.Wait:!aimed?PuzzleCopy.Aim:game.SoloTest?"클릭하세요":PuzzleCopy.Pinch;
                 footer.characterSize=.028f*.18f;
                 footer.text=game.SoloTest?"":(game.PracticeComplete?"다시 집기를 길게 누르세요":"집기 · "+PuzzleCopy.Skip)+
-                    $"  ·   PC {game.PcReady.Value:P0}  Quest {game.VrReady.Value:P0}";
+                    $"  ·   PC {game.PcReady.Value:P0}  VR {game.VrReady.Value:P0}";
             }
             else
             {

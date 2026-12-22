@@ -566,7 +566,7 @@ namespace Semicolon.Games.Puzzle
                 float x=mid+(pc?-240:240);
                 bool ready=(pc?game.PcReady.Value:game.VrReady.Value)>=1;
                 PuzzleStyle.Card(new(x-229,y-220,458,228),PuzzleStyle.Cream,26);
-                Label(new(x-207,y-204,222,40),pc?"PC  ·  현장 탐색":"Quest  ·  장치 조작",24,PuzzleStyle.Cream);
+                Label(new(x-207,y-204,222,40),pc?"PC  ·  현장 탐색":"VR  ·  장치 조작",24,PuzzleStyle.Cream);
                 PuzzleStyle.Card(new(x+48,y-204,151,40),ready?PuzzleStyle.Success:PuzzleStyle.Ink,15);
                 Label(new(x+48,y-204,151,40),ready?"준비 완료":"준비 중",21,ready?Dark:PuzzleStyle.Cream);
                 Label(new(x-215,y-148,430,68),pc?"이동 WASD · 시점 마우스\n문 열기 E · 달리기 Shift":PuzzleCopy.Quest,19,PuzzleStyle.Cream);
@@ -674,7 +674,7 @@ namespace Semicolon.Games.Puzzle
             {
                 PuzzleStyle.Card(new(mid-352,h*.5f-46,704,92),Dark);
                 Label(new(mid-342,h*.5f-42,684,44),PuzzleCopy.PracticeDone,26,Cyan);
-                Label(new(mid-342,h*.5f+4,684,34),game.SoloTest?$"Enter를 길게 누르세요   {game.PcReady.Value:P0}":$"다시 길게 누르세요   PC Enter {game.PcReady.Value:P0}   Quest 집기 {game.VrReady.Value:P0}",19,PuzzleStyle.Cream);
+                Label(new(mid-342,h*.5f+4,684,34),game.SoloTest?$"Enter를 길게 누르세요   {game.PcReady.Value:P0}":$"다시 길게 누르세요   PC Enter {game.PcReady.Value:P0}   VR 집기 {game.VrReady.Value:P0}",19,PuzzleStyle.Cream);
                 GUI.matrix=old;
                 return;
             }
@@ -689,7 +689,7 @@ namespace Semicolon.Games.Puzzle
             {
                 PuzzleStyle.Card(new(mid-307,h-186,614,170),Dark);
                 Label(new(mid-300,h-176,600,33),PuzzleCopy.Practice,21,PuzzleStyle.Focus);
-                string instruction=Located && AlertSector>=0?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 Quest 팀원에게 알려 주세요"):
+                string instruction=Located && AlertSector>=0?(game.SoloTest?$"Tab을 눌러 {game.SectorCode(AlertSector)} 밸브를 찾으세요":$"{game.SectorCode(AlertSector)} 코드를 VR 팀원에게 알려 주세요"):
                     !walked?"WASD로 앞으로 이동하세요":Mathf.Abs(Offset)>2.65f?"빨간 표시까지 이동하세요":LookHint;
                 Label(new(mid-300,h-132,600,45),instruction,23,PuzzleStyle.Cream);
                 Label(new(mid-300,h-72,600,40),game.SoloTest?$"Enter 길게 · 연습 건너뛰기 {game.PcReady.Value:P0}":$"{PuzzleCopy.Skip}   Enter {game.PcReady.Value:P0}   집기 {game.VrReady.Value:P0}",17,Cyan);
@@ -720,11 +720,11 @@ namespace Semicolon.Games.Puzzle
             if(game.FinalSync)
             {
                 PuzzleStyle.Card(new(mid-315,112,630,118),Dark);
-                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"키를 뗀 뒤 Enter와 Quest 집기를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
+                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"키를 뗀 뒤 Enter와 VR 집기를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
                 Fill(new(mid-260,171,520,13),PuzzleStyle.Ink);
                 Fill(new(mid-260,171,520*game.PcReady.Value,13),Cyan);
                 Label(new(mid-290,188,580,32),$"비상 복구   {game.PcReady.Value:P0}",19,Cyan);
-                Label(new(mid-320,h-55,640,28),game.SoloTest?"혼자 연습 중 · Quest 입력 자동 처리":game.VrReady.Value>0?"Quest 입력 중":"Quest 입력 대기 중",18,Cyan);
+                Label(new(mid-320,h-55,640,28),game.SoloTest?"혼자 연습 중 · VR 입력 자동 처리":game.VrReady.Value>0?"VR 입력 중":"VR 입력 대기 중",18,Cyan);
                 GUI.matrix=old;
                 return;
             }
