@@ -10,6 +10,7 @@ namespace Semicolon.Games.Puzzle
         Material sky;
         AudioSource rush;
         AudioClip sweep;
+        const float Launch=1.68f;
         void BuildRush()
         {
             rush=gameObject.AddComponent<AudioSource>();
@@ -17,17 +18,32 @@ namespace Semicolon.Games.Puzzle
             const int rate=24000;
             var data=new float[rate*7];
             var noise=new System.Random(451);
-            float low=0,phase=0;
+            float low=0,air=0,phase=0;
             for(int i=0;i<data.Length;i++)
             {
                 float t=(float)i/rate;
-                low+=.24f*((float)noise.NextDouble()*2-1-low);
-                float u=Mathf.Repeat(t,.8f)/.8f;
-                phase+=(75+440*u*u)*Mathf.PI*2/rate;
-                float envelope=Mathf.Sin(u*Mathf.PI);
-                data[i]=(.52f*low+.065f*Mathf.Sin(phase))*(.23f+.77f*envelope*envelope)*Mathf.Clamp01((7-t)*.7f);
+                float n=(float)noise.NextDouble()*2-1;
+                float charge=Mathf.Clamp01((t-.16f)/(Launch-.16f));
+                float fire=Mathf.SmoothStep(0,1,(t-Launch)/.19f);
+                float tail=1-Mathf.SmoothStep(0,1,(t-6.12f)/.88f);
+                float latch=0;
+                if(t<.32f)
+                {
+                    float x=t<.086f?t:t-.086f;
+                    latch=(.34f*n+.19f*Mathf.Sin(2460*x)+.18f*Mathf.Sin(608*x))*
+                        Mathf.Exp(-48*x)*Mathf.Clamp01(x*1000);
+                }
+                low+=.044f*(n-low);
+                air+=(.13f+.34f*fire)*(n-air);
+                phase+=2*Mathf.PI*(81+582*charge*charge)/rate;
+                if(phase>2*Mathf.PI)phase-=2*Mathf.PI;
+                float coil=(Mathf.Sin(phase)+.36f*Mathf.Sin(phase*2))*
+                    (.062f+.11f*charge)*Mathf.Clamp01(charge*6)*(1-fire);
+                float elapsed=Mathf.Max(0,t-Launch);
+                float wind=.56f*air+.31f*low+.09f*Mathf.Sin(296*elapsed+12*(1-Mathf.Exp(-12*elapsed)));
+                data[i]=latch+coil+wind*fire*tail*(.69f+.31f*Mathf.Exp(-elapsed*1.6f));
             }
-            sweep=AudioClip.Create("Drive pulses",data.Length,1,rate,false);
+            sweep=AudioClip.Create("Drive ignition",data.Length,1,rate,false);
             sweep.SetData(data,0);
             rush.clip=sweep;
         }
@@ -295,9 +311,10 @@ namespace Semicolon.Games.Puzzle
         {
             gear.gameObject.SetActive(false);
             plume.gameObject.SetActive(false);
-            float u=Mathf.Clamp01(seconds/(Approach-Cut));
-            float ramp=Mathf.SmoothStep(0,1,seconds/.95f);
-            float boost=ramp*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.68f,1,u)));
+            float u=Mathf.Clamp01((seconds-Launch)/(Approach-Cut-Launch));
+            float ramp=Mathf.SmoothStep(0,1,(seconds-Launch)/.52f);
+            float charge=Mathf.SmoothStep(0,1,seconds/Launch);
+            float boost=ramp*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.84f,1,u)));
             float loss=won?0:Mathf.SmoothStep(0,1,seconds/3);
             float roll=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.2f,6.7f,seconds));
             float drift=Mathf.Max(0,seconds-6.7f);
@@ -314,14 +331,14 @@ namespace Semicolon.Games.Puzzle
             ship.localPosition=center-ship.localRotation*pivot;
             for(int i=0;i<2;i++)
             {
-                float power=boost*(won?1:Mathf.Clamp01(.86f+rough.x*(i==0?1:-1)-.55f*roll));
+                float power=.12f*charge*(1-ramp)+boost*(won?1:Mathf.Lerp(.88f,.44f,roll));
                 var jet=exhaust[i];
                 jet.gameObject.SetActive(power>.01f);
                 float length=4.1f*power;
                 jet.localScale=new(.55f,length,.55f);
                 jet.localPosition=new(i==0?-1.62f:1.62f,1.42f,3.36f+length*.5f);
             }
-            Vector3 back=new(4.7f*(1-ramp)+1.35f,2.15f,12.4f+boost*2.6f+loss*Mathf.Min(drift,10));
+            Vector3 back=new(4.7f*(1-.38f*charge-.62f*ramp)+1.35f,2.15f,12.4f+boost*2.6f+loss*Mathf.Min(drift,10));
             shot.transform.localPosition=track+back;
             shot.transform.LookAt(stage.TransformPoint(track+(center-track)*.57f+Vector3.up*.54f));
             shot.fieldOfView=46+boost*17;
