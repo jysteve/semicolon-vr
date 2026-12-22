@@ -161,9 +161,9 @@ MonoBehaviour:
   - C-3
   - D-4
   gameState: {fileID: 816970001}
-  solvesToWin: 3
+  solvesToWin: 5
   maxMistakes: 3
-  roundSeconds: 50
+  roundSeconds: 120
   requireTwoPlayers: 1
   allowHostDebugInput: 0
 --- !u!4 &31771291

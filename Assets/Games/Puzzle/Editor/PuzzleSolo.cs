@@ -168,7 +168,7 @@ namespace Semicolon.Games.Puzzle
             Expect(Camera.allCamerasCount == 1 && pc.GetComponentInChildren<Camera>().enabled, "single camera");
             Expect(Physics.Raycast(Vector3.zero, Vector3.down, out var floor, 2f) && floor.collider.name == "Deck", "solid floor");
             foreach (var dir in new[]{Vector3.forward, Vector3.back, Vector3.left, Vector3.right})
-                Expect(Physics.Raycast(Vector3.zero, dir, out var wall, 42f) && (wall.collider.name == "Hull" || (dir==Vector3.forward && wall.collider.GetComponentInParent<BridgeDoor>())), "hull boundary");
+                Expect(Physics.Raycast(Vector3.zero, dir, out var wall, 62f) && (wall.collider.name == "Hull" || (dir==Vector3.forward && wall.collider.GetComponentInParent<BridgeDoor>())), "hull boundary");
             var start = pc.transform.position;
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
             for (int frame = 0; frame < 5; frame++) yield return null;
@@ -193,7 +193,7 @@ namespace Semicolon.Games.Puzzle
                 walker.Move(Vector3.forward*2);
                 yield return Capture(cam,"port-b");
                 pc.transform.rotation=Quaternion.identity;
-                walker.Move(Vector3.forward*13);
+                walker.Move(Vector3.forward*29);
                 yield return Capture(cam,"door");
                 InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.E));
                 yield return null;
@@ -208,7 +208,7 @@ namespace Semicolon.Games.Puzzle
                 yield return new WaitForSeconds(.3f);
                 Expect(deck.Door.IsOpen,"doorway interlock");
                 walker.Move(Vector3.forward);
-                Expect(Mathf.Abs(pc.transform.position.z-33)<.2f,"bridge entrance");
+                Expect(Mathf.Abs(pc.transform.position.z-49)<.2f,"bridge entrance");
                 yield return Capture(cam,"bridge");
                 walker.Move(Vector3.forward*4);
                 yield return Capture(cam,"orbit");
@@ -230,14 +230,14 @@ namespace Semicolon.Games.Puzzle
                 walker.Move(Vector3.back*3.1f);
                 var close=new GameObject("Instrument detail").AddComponent<Camera>();
                 close.CopyFrom(cam);
-                close.transform.position=new Vector3(2.84f,.95f,35.91f);
+                close.transform.position=new Vector3(2.84f,.95f,51.91f);
                 close.transform.rotation=Quaternion.Euler(14,0,0);
                 close.fieldOfView=65;
                 yield return Capture(close,"avionics");
                 Object.Destroy(close.gameObject);
                 pc.transform.rotation=Quaternion.identity;
                 walker.Move(Vector3.left*pc.transform.position.x);
-                walker.Move(Vector3.forward*(37-pc.transform.position.z));
+                walker.Move(Vector3.forward*(53-pc.transform.position.z));
                 yield return new WaitForSeconds(4);
                 Expect(deck.Door.IsClosed,"automatic door close");
                 walker.Move(Vector3.back*3);
@@ -245,7 +245,7 @@ namespace Semicolon.Games.Puzzle
                 yield return null;
                 InputSystem.QueueStateEvent(keyboard,new KeyboardState());
                 yield return new WaitForSeconds(.85f);
-                walker.Move(Vector3.back*34);
+                walker.Move(Vector3.back*50);
                 yield return null;
             }
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.R));
@@ -289,7 +289,7 @@ namespace Semicolon.Games.Puzzle
             m.SubmitValveRpc(Answer());
             Expect(!m.Unlocked.Value && m.Solved.Value==0,"locked panel");
             bool inside=true;
-            for(int z=-2;z<=39;z++) for(int x=-5;x<=5;x++)
+            for(int z=-2;z<=57;z++) for(int x=-5;x<=5;x++)
             {
                 var dot=StationDeck.MapPoint(new Vector3(x,0,z));
                 inside &= Mathf.Abs(dot.y)<=86 && Mathf.Abs(dot.x)<=(dot.y< -67?24:9);
@@ -303,7 +303,7 @@ namespace Semicolon.Games.Puzzle
             Expect(equipment.Dropped,"loose tools reached deck");
             var motor = pc.GetComponent<CharacterController>();
             bool sawLeak=false;
-            for(int z=1;z<=30;z++)
+            for(int z=1;z<=46;z++)
             {
                 motor.Move(Vector3.forward*(z-pc.transform.position.z));
                 yield return null;
@@ -325,7 +325,7 @@ namespace Semicolon.Games.Puzzle
             }
             Expect(deck.Door.IsClosed,"closed bridge");
             motor.Move(Vector3.forward*3);
-            Expect(pc.transform.position.z<32,"collider stops PC");
+            Expect(pc.transform.position.z<48,"collider stops PC");
             InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.E));
             yield return null;
             InputSystem.QueueStateEvent(keyboard,new KeyboardState());
@@ -337,12 +337,12 @@ namespace Semicolon.Games.Puzzle
             m.SubmitValveRpc(-1);
             m.SubmitValveRpc(4);
             Expect(m.Mistakes.Value == 0 && m.Solved.Value == 0, "invalid index");
-            for (int i = 0; i < 3; i++)
+            for (int i = 0; i < m.Target; i++)
             {
-                if(i==2)
+                if(i==4)
                 {
                     Expect(deck.Site==4 && !deck.Located,"bridge route");
-                    motor.Move(Vector3.forward*(30-pc.transform.position.z));
+                    motor.Move(Vector3.forward*(46-pc.transform.position.z));
                     yield return null;
                     if(!deck.Door.IsOpen)
                     {
@@ -366,13 +366,13 @@ namespace Semicolon.Games.Puzzle
                         m.SubmitValveRpc(m.PracticeHint%4);
                         Expect(m.Progress.Value==0 && m.Mistakes.Value==1,"relay reset");
                     }
-                    else
+                    else if(i==4)
                     {
                         if(!m.Blocked(7))m.SubmitValveRpc(1);
                         m.SubmitValveRpc(3);
                         Expect(m.Cell.Value==6 && m.Mistakes.Value==2,"hazard reset");
                     }
-                    if(System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
+                    if((i==1 || i==4) && System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
                     {
 
                         yield return null;
@@ -386,7 +386,7 @@ namespace Semicolon.Games.Puzzle
                         }
                     }
                 }
-                for(int press=0;press<5 && m.Solved.Value==i;press++)
+                for(int press=0;press<9 && m.Solved.Value==i;press++)
                 {
                     int key=m.PracticeHint-1;
                     Expect(key>=0 && key<4,"valid solo clue");

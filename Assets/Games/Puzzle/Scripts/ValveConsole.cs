@@ -449,11 +449,14 @@ namespace Semicolon.Games.Puzzle
                 if(mode==0 && game.Running.Value)
                     for(int j=0;j<map.Length;j++) codes[map[j]].text=game.SectorCode(j);
             }
-            relay.text=mode==1?$"전력 복구    {game.Progress.Value} / 3":"";
+            relay.text=mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
             UpdateChart();
             Feedback();
             footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
                 (game.SoloTest?"":"   ·   조준 후 집기");
+            if(game.Running.Value && game.Unlocked.Value && game.Solved.Value>=2)
+                footer.text=game.Solved.Value==2?$"연속 밸브  {game.Progress.Value}/3  ·  다음 코드를 기다리세요":
+                    mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀 항로  2/2":"접근 항로  1/2";
             if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"

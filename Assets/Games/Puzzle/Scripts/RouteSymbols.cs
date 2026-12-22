@@ -10,7 +10,7 @@ namespace Semicolon.Games.Puzzle
         public static int Kind(PuzzleManager game,int cell,bool reveal)
         {
             if(cell==game.Cell.Value)return 1;
-            if(cell==2)return 2;
+            if(cell==game.Destination)return 2;
             return reveal && game.Blocked(cell)?3:0;
         }
         public static Rect UV(int kind)=>new((kind+.01f)/4,.01f,.98f/4,.98f);

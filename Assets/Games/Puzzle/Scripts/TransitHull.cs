@@ -17,12 +17,14 @@ namespace Semicolon.Games.Puzzle
         Vector3[][] points, axes;
         int[][] faces;
         public const float Width = 1.25f;
-        public static float Bay(int i)=>4+8*i;
+        public static float Bay(int i)=>4+12*i;
         public static int Side(int i)=>i%2==0?-1:1;
-        public static Vector3 Leak(int i)=>i==4?new(3.8f,.65f,36):new(Side(i)*1.75f,1.32f,Bay(i));
+        public static Vector3 Leak(int i)=>i==4?new(3.8f,.65f,Bay(4)):new(Side(i)*1.75f,1.32f,Bay(i));
 
+        float bridgeShift;
         void Part(Vector3 p,Vector3 size,string hex,float roll=0,float glow=0,int shape=0,float pitch=0,float yaw=0)
         {
+            p.z+=bridgeShift;
             if(!swatches.TryGetValue(hex,out var c))
             {
                 ColorUtility.TryParseHtmlString("#"+hex,out c);
@@ -56,7 +58,7 @@ namespace Semicolon.Games.Puzzle
         {
             var go=new GameObject(id);
             go.transform.SetParent(transform,false);
-            go.transform.localPosition=p;
+            go.transform.localPosition=p+Vector3.forward*bridgeShift;
             go.AddComponent<BoxCollider>().size=size;
         }
 
@@ -82,20 +84,22 @@ namespace Semicolon.Games.Puzzle
                 points[i]=mesh.vertices; axes[i]=mesh.normals; faces[i]=mesh.triangles;
                 Destroy(source);
             }
-            Barrier("Deck",new(0,-1.02f,15),new(5,.2f,36));
-            Barrier("Hull",new(0,3.6f,15),new(5,.2f,36));
+            Barrier("Deck",new(0,-1.02f,23),new(5,.2f,52));
+            Barrier("Hull",new(0,3.6f,23),new(5,.2f,52));
             foreach(int s in new[]{-1,1})
             {
-                Barrier("Hull",new(1.69f*s,1,15),new(.14f,5,34));
+                Barrier("Hull",new(1.69f*s,1,23),new(.14f,5,50));
                 if(s>0) continue;
                 Barrier("Hull",new(0,1,15+17.1f*s),new(5,5,.2f));
                 Hatch(15+17.4f*s,s);
             }
+            bridgeShift=BridgeDoor.Plane-32;
             Bridge();
+            bridgeShift=0;
             LifeSupport(false);
             Space();
-            Part(new(0,-.99f,15),new(5.4f,.12f,36),Void);
-            for(int k=-1;k<16;k++) Segment(k);
+            Part(new(0,-.99f,23),new(5.4f,.12f,52),Void);
+            for(int k=-1;k<24;k++) Segment(k);
             for(int k=0;k<4;k++) Equipment(k);
             hull=new Mesh {name="Kepler transit module",indexFormat=IndexFormat.UInt32};
             hull.SetVertices(vertices); hull.SetNormals(normals); hull.SetColors(colors); hull.SetTriangles(triangles,0);
@@ -312,7 +316,7 @@ namespace Semicolon.Games.Puzzle
             {
                 var t=new GameObject("MFD").AddComponent<TextMesh>();
                 t.transform.SetParent(transform,false);
-                t.transform.localPosition=Pos(u,v)+tilt*Vector3.back*.006f;
+                t.transform.localPosition=Pos(u,v)+Vector3.forward*bridgeShift+tilt*Vector3.back*.006f;
                 t.transform.localRotation=tilt;
                 if(!instrumentText)
                 {

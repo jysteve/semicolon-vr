@@ -20,9 +20,9 @@ namespace Semicolon.Games.Puzzle
         [SerializeField] private CoopGameState gameState;
 
         [Header("1막 규칙")]
-        [SerializeField] private int solvesToWin = 3;
+        [SerializeField] private int solvesToWin = 5;
         [SerializeField] private int maxMistakes = 3;
-        [SerializeField] private float roundSeconds = 50f;
+        [SerializeField] private float roundSeconds = 120f;
 
         [Header("테스트용 (에디터 혼자 시험할 때)")]
         [Tooltip("켜면 2인 접속이 있어야 시작된다. 혼자 시험할 때만 끈다.")]
@@ -115,21 +115,38 @@ namespace Semicolon.Games.Puzzle
         public bool SoloTest => Solo;
         public readonly NetworkVariable<bool> Unlocked=new();
         public readonly NetworkVariable<int> Progress=new(), Cell=new(6), Revision=new();
-        public int Mission => Mathf.Min(Solved.Value,2);
-        int[] sequence;
+        public int Mission=>Solved.Value>=4?2:Solved.Value%2;
+        public bool ReturnLeg=>Mission==2 && Progress.Value==1;
+        public int Destination=>ReturnLeg?6:2;
+        public int Required=>Solved.Value switch {1=>4,2=>3,3=>5,_=>1};
+        int[] sequence, manifold;
+        public int ValveSector=>Solved.Value==2?manifold[Progress.Value]:CurrentLeakSector.Value;
         public string KeyLabel(int i)=>"ABCD"[Shuffle(Seed.Value ^ 1709,4)[i]].ToString();
-        public string SequenceText => sequence==null?"":$"{KeyLabel(sequence[0])}   {KeyLabel(sequence[1])}   {KeyLabel(sequence[2])}";
-        public bool Blocked(int cell)=>cell==4 || cell==((Seed.Value&1)==0?1:7);
+        public string SequenceText {get;private set;}
+        int PowerKey=>sequence[Solved.Value==3?4-Progress.Value:Progress.Value];
+        void PreparePower()
+        {
+            sequence=Shuffle(Random.Range(1,int.MaxValue),4);
+            if(Solved.Value==3)
+            {
+                System.Array.Resize(ref sequence,5);
+                sequence[4]=sequence[Random.Range(0,3)];
+            }
+            SequenceText=string.Join(" ",System.Array.ConvertAll(sequence,KeyLabel));
+        }
+        public bool Blocked(int cell)=>cell==4 || cell==((((Seed.Value&1)==0)^ReturnLeg)?1:7);
         public int PracticeHint
         {
             get
             {
                 if(!Solo || !Running.Value || !Unlocked.Value)return 0;
-                if(Mission==0)return permutation[CurrentLeakSector.Value]+1;
-                if(Mission==1)return sequence[Progress.Value]+1;
-                int c=Cell.Value;
-                if(Blocked(1)) return c==0||c==3?3:c==6||c==7?4:2;
-                return c==8||c==5?2:c==6||c==3?2:4;
+                if(Mission==0)return permutation[ValveSector]+1;
+                if(Mission==1)return PowerKey+1;
+                int c=ReturnLeg?8-Cell.Value:Cell.Value;
+                int key=Blocked(ReturnLeg?7:1)
+                    ? (c==0||c==3?3:c==6||c==7?4:2)
+                    : (c==8||c==5||c==6||c==3?2:4);
+                return ReturnLeg?5-key:key;
             }
         }
         public void UnlockAt(int sector)
@@ -152,7 +169,7 @@ namespace Semicolon.Games.Puzzle
         public bool ValidSetup()
         {
             if (!gameState || valves == null || sectorCodes == null || valves.Length != 4 ||
-                valves.Length != sectorCodes.Length || solvesToWin < 1 || solvesToWin > valves.Length ||
+                valves.Length != sectorCodes.Length || solvesToWin != 5 ||
                 maxMistakes < 1 || roundSeconds <= 0) return false;
             for (int i = 0; i < valves.Length; i++)
             {
@@ -225,12 +242,18 @@ namespace Semicolon.Games.Puzzle
             int n = valves.Length;
             Seed.Value = Random.Range(1, int.MaxValue);
             permutation = Shuffle(Seed.Value, n);
-            sequence=Shuffle(Random.Range(1,int.MaxValue),4);
+            manifold=Shuffle(Random.Range(1,int.MaxValue),4);
             Unlocked.Value=false;
             Progress.Value=0;
             Cell.Value=6;
             Revision.Value++;
             leakOrder = Shuffle(unchecked(Seed.Value ^ 0x5bd1e995), n);
+            // Visit each bay once before the bridge. Avoid short, straight runs.
+            if(!Practice.Value)
+            {
+                int[][] routes={new[]{1,3,0,2,1},new[]{2,0,3,1,2},new[]{3,1,0,2,3},new[]{2,1,3,0,2}};
+                leakOrder=routes[Seed.Value%routes.Length];
+            }
             leakCursor = 0;
 
             nextRemoteInput = 0;
@@ -285,7 +308,11 @@ namespace Semicolon.Games.Puzzle
             }
 
             Revision.Value++;
-            if(Mission==0 && valveIndex!=permutation[CurrentLeakSector.Value]) { Error(); return; }
+            if(Mission==0)
+            {
+                if(valveIndex!=permutation[ValveSector]){Progress.Value=0;Error();return;}
+                if(Solved.Value==2 && ++Progress.Value<Required)return;
+            }
             if(Practice.Value)
             {
                 Unlocked.Value=false;
@@ -294,23 +321,25 @@ namespace Semicolon.Games.Puzzle
             }
             if(Mission==1)
             {
-                if(valveIndex!=sequence[Progress.Value]) {Progress.Value=0;Error();return;}
+                if(valveIndex!=PowerKey) {Progress.Value=0;Error();return;}
                 Progress.Value++;
-                if(Progress.Value<3)return;
+                if(Progress.Value<Required)return;
             }
             if(Mission==2)
             {
                 int c=Cell.Value;
                 int next=c+(valveIndex switch {0=>-1,1=>-3,2=>3,_=>1});
                 if(next<0 || next>8 || (valveIndex==0 && c%3==0) || (valveIndex==3 && c%3==2))return;
-                if(Blocked(next)){Cell.Value=6;Error();return;}
+                if(Blocked(next)){Cell.Value=ReturnLeg?2:6;Error();return;}
                 Cell.Value=next;
-                if(next!=2)return;
+                if(next!=Destination)return;
+                if(!ReturnLeg){Progress.Value=1;return;}
             }
             Unlocked.Value=false;
             Progress.Value=0;
             Solved.Value++;
             if(Solved.Value>=solvesToWin){Finish(true);return;}
+            if(Mission==1)PreparePower();
             CurrentLeakSector.Value=leakOrder[++leakCursor];
         }
 

@@ -13,7 +13,7 @@ namespace Semicolon.Games.Puzzle
         public bool IsOpen => travel>=1;
         public bool IsClosed => travel<=0;
         public string Prompt {get;private set;}
-        public const float Plane=32;
+        public const float Plane=48;
         void Panel(Transform parent, Vector3 p, Vector3 size, string color, bool solid=false, float roll=0)
         {
             var go=GameObject.CreatePrimitive(PrimitiveType.Cube);

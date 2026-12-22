@@ -290,7 +290,7 @@ namespace Semicolon.Games.Puzzle
 
         public static Vector2 MapPoint(Vector3 p)
         {
-            float y=Mathf.Clamp((18-p.z)*4.1f,-83,83);
+            float y=Mathf.Clamp((26-p.z)*2.9f,-83,83);
             float limit=y < -67 ? 22:8;
             return new Vector2(Mathf.Clamp(p.x*4.3f,-limit,limit),y);
         }
@@ -306,7 +306,7 @@ namespace Semicolon.Games.Puzzle
             for(int k=0;k<4;k++)
             {
                 int side=TransitHull.Side(k);
-                float z=y+(18-TransitHull.Bay(k))*4.1f;
+                float z=y+(26-TransitHull.Bay(k))*2.9f;
                 bool hot=k==Site;
                 Fill(new(x+side*20-4,z-9,8,18),hot?Red:Cyan);
                 Label(new(x+side*38-14,z-11,28,22),hot?"!":game.SectorCode(k),hot?19:13,hot?Red:PuzzleStyle.Cream);
@@ -472,8 +472,8 @@ namespace Semicolon.Games.Puzzle
 
             int mode=game.Mission;
             Label(new(mid-266,27,118,23),mode==0?"OXYGEN":mode==1?"POWER":"ROUTE",18,Cyan);
-            Label(new(mid-266,48,118,38),running?$"0{mode+1}":"--",25,accent);
-            string status=running?(Located?(mode==0?game.SectorCode(AlertSector):mode==1?game.SequenceText:"항로 설정"):
+            Label(new(mid-266,48,118,38),running?$"0{game.Solved.Value+1}":"--",25,accent);
+            string status=running?(Located?(mode==0?game.SectorCode(game.ValveSector):mode==1?game.SequenceText:"항로 설정"):
                 (Offset*view.transform.forward.z<0?"뒤로 도세요":Site==4?"조종실":PuzzleCopy.Find)):
                 lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
             Label(new(mid-146,28,292,58),status,Located?36:27,accent);
@@ -509,7 +509,14 @@ namespace Semicolon.Games.Puzzle
                     Label(new(mid-201,378,402,29),PuzzleCopy.Route,21,PuzzleStyle.Cream);
                     Label(new(mid-201,408,402,31),game.SoloTest?"1 왼쪽    2 위    3 아래    4 오른쪽":PuzzleCopy.Direction,19,Cyan);
                 }
-                hint=mode==0?PuzzleCopy.Code:mode==1?$"{PuzzleCopy.Order}     /     {game.Progress.Value} / 3":PuzzleCopy.Guide;
+                hint=game.Solved.Value switch
+                {
+                    0=>PuzzleCopy.Code,
+                    1=>$"{PuzzleCopy.Order}  {game.Progress.Value}/4",
+                    2=>$"표시가 바뀔 때마다 다음 밸브 코드를 전달하세요  {game.Progress.Value}/3",
+                    3=>$"오른쪽부터 거꾸로 읽어 주세요  {game.Progress.Value}/5",
+                    _=>game.ReturnLeg?"위험 칸이 바뀌었어요. 출발점까지 안내하세요.":PuzzleCopy.Guide
+                };
 
             }
             if(game.SoloTest && Located && running && Keyboard.current?.hKey.isPressed==true)
