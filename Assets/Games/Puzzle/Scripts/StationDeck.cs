@@ -97,7 +97,7 @@ namespace Semicolon.Games.Puzzle
             gas.minDistance=2;
             gas.loop=true;
             gas.volume=.19f;
-            alarm.volume=.17f;
+            alarm.volume=.11f;
             var samples=new float[24000];
             var random=new System.Random(21);
             float prev=0;
@@ -443,7 +443,7 @@ namespace Semicolon.Games.Puzzle
             {
                 alarm.pitch=urgent?1.25f:1;
                 alarm.PlayOneShot(beep);
-                nextTone=Time.time+(urgent?.78f:2.1f);
+                nextTone=Time.time+(urgent?1.5f:game.Unlocked.Value?6f:4.2f);
             }
             float pulse=.68f+.31f*Mathf.Sin(Time.time*(urgent?6:3.4f));
             hull.Signal(Site,pulse);

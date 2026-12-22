@@ -247,6 +247,7 @@ namespace Semicolon.Games.Puzzle
             if (!ValidSetup()) Debug.LogError("[Puzzle] Invalid station configuration.", this);
             else
             {
+                if (IsClient && !GetComponent<PuzzleAudio>()) gameObject.AddComponent<PuzzleAudio>();
                 if (IsHost && !GetComponent<StationDeck>()) gameObject.AddComponent<StationDeck>();
                 if (IsClient && (!IsHost || Solo) && !GetComponent<ValveConsole>()) gameObject.AddComponent<ValveConsole>();
             }
