@@ -15,7 +15,7 @@ namespace Semicolon.Games.Puzzle
         public BridgeDoor Door {get; private set;}
         MissionFinale finale;
         Font storyFont;
-        public const string Radio=PuzzleCopy.Radio;ㅣㅅㅓㄴ을.. (치직)";
+        public const string Radio=PuzzleCopy.Radio;
         public static string Transmission(float elapsed) =>
             Radio.Substring(0,Mathf.Clamp((int)(elapsed*11),0,Radio.Length));
         CoopPlayer paused;
@@ -274,17 +274,26 @@ namespace Semicolon.Games.Puzzle
                 Label(new(x+side*38-14,z-11,28,22),hot?"!":game.SectorCode(k),hot?19:13,hot?Red:PuzzleStyle.Cream);
                 if(hot) Fill(new(x-16,z-9,32,18),new Color(1,.24f,.06f,.32f));
             }
-            // The arrow stays inside a 7-unit circle in map space even under GUI scaling.
             var here=new Vector2(x,y)+MapPoint(view.transform.position);
-            var f=view.transform.forward;
-            var dir=new Vector2(f.x,-f.z).normalized;
-            var right=new Vector2(-dir.y,dir.x);
-            for(int i=0;i<=9;i++)
-                for(int j=-i/2;j<=i/2;j++)
+            // GUI y decreases toward world +Z. Positive yaw points right.
+            var forward=view.transform.forward;
+            var matrix=GUI.matrix;
+            GUIUtility.RotateAroundPivot(Mathf.Atan2(forward.x,forward.z)*Mathf.Rad2Deg,here);
+            var ink=new Color(.012f,.04f,.09f,1);
+            var glow=new Color(.30f,.89f,.88f,.17f);
+            for(int i=1;i<=22;i++)
+            {
+                float half=Mathf.Min(i*.7002f,Mathf.Sqrt(23*23-i*i));
+                Fill(new(here.x-half,here.y-i,2*half,1.1f),glow);
+            }
+            for(int layer=0;layer<2;layer++)
+                for(int i=0;i<16;i++)
                 {
-                    var p=here+dir*(5-i)+right*j;
-                    Fill(new(p.x-.7f,p.y-.7f,1.5f,1.5f),PuzzleStyle.Cream);
+                    float half=i<10?.45f+i*.42f:1.45f;
+                    float edge=layer==0?1.1f:0;
+                    Fill(new(here.x-half-edge,here.y-8+i-edge,2*(half+edge),1.12f+2*edge),layer==0?ink:Cyan);
                 }
+            GUI.matrix=matrix;
             Label(new(x-50,y+98,100,21),AlertSector<0?"대기 중":$"{Mathf.Abs(Offset):0.0} m",14,AlertSector<0?Cyan:Red);
         }
 
