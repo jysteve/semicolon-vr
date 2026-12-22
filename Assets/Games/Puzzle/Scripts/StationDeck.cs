@@ -321,7 +321,7 @@ namespace Semicolon.Games.Puzzle
             hull.Power(age<.3f ? .22f : .72f);
             walked |= view.transform.position.z>.6f;
             Located |= !preview && FocusPanel();
-            if(Located && !game.Unlocked.Value && !game.PracticeComplete) game.UnlockAt(next);
+            if(Located && !game.FinalSync && !game.Unlocked.Value && !game.PracticeComplete) game.UnlockAt(next);
             bool urgent=!game.Practice.Value && game.TimeLeft<=15;
             if(!game.Practice.Value && Time.time>=nextTone)
             {
@@ -535,6 +535,7 @@ namespace Semicolon.Games.Puzzle
                     PuzzleStyle.Card(new(mid-341,h-236,682,215),Dark,26);
                     float settle=Mathf.Clamp01((t-MissionFinale.End)/.36f);
                     Label(new(mid-328,h-227+6*(1-settle),656,48),won?PuzzleCopy.Win:PuzzleCopy.Fail,won?28:23,won?PuzzleStyle.Success:Red);
+                    if(won)Label(new(mid+110,h-175,195,40),$"승무원 등급  {game.Rank}",21,Cyan);
                     for(int n=0;n<3;n++) Star(mid+(n-1)*57,h-154,n<game.Stars);
                     Label(new(mid-330,h-130,660,46),PuzzleCopy.Score(game),28,PuzzleStyle.Cream);
                     PuzzleStyle.Card(new(mid-164,h-84,328,52),PuzzleStyle.Focus,18);
@@ -585,7 +586,7 @@ namespace Semicolon.Games.Puzzle
             int mode=game.Mission;
             Label(new(mid-266,27,118,23),mode==0?"OXYGEN":mode==1?"POWER":mode==3?"WIRING":"ROUTE",18,Cyan);
             Label(new(mid-266,48,118,38),running?$"0{game.Solved.Value+1}":"--",25,accent);
-            string status=running?(Located?(mode==0?game.SectorCode(game.ValveSector):mode==1?game.SequenceText:mode==3?game.WiringHint:"항로 설정"):
+            string status=game.FinalSync?"비상 복구":running?(Located?(mode==0?game.SectorCode(game.ValveSector):mode==1?game.SequenceText:mode==3?game.WiringHint:"항로 설정"):
                 (Offset*view.transform.forward.z<0?"뒤로 도세요":Site==4?"조종실":PuzzleCopy.Find)):
                 lost?"산소 부족":game.Result.Value==PuzzleResult.Won?"복구 완료":PuzzleCopy.Standby;
             Label(new(mid-146,28,292,58),status,Located?36:27,accent);
@@ -596,6 +597,17 @@ namespace Semicolon.Games.Puzzle
             PuzzleStyle.Card(new(mid-325,h-89,650,68),Dark);
             Label(new(mid-306,h-85,306,28),$"REPAIRED   {game.Solved.Value} / {game.Target}",17,Cyan);
             Label(new(mid,h-85,306,28),$"ERRORS   {game.Mistakes.Value} / {game.MistakeLimit}",17,game.Mistakes.Value>0?Red:PuzzleStyle.Cream);
+            if(game.FinalSync)
+            {
+                PuzzleStyle.Card(new(mid-315,112,630,118),Dark);
+                Label(new(mid-300,120,600,42),game.SoloTest?"Enter를 길게 눌러 복구하세요":"Enter와 Quest 집기를 동시에 길게 누르세요",22,PuzzleStyle.Cream);
+                Fill(new(mid-260,171,520,13),PuzzleStyle.Ink);
+                Fill(new(mid-260,171,520*game.PcReady.Value,13),Cyan);
+                Label(new(mid-290,188,580,32),$"비상 복구   {game.PcReady.Value:P0}",19,Cyan);
+                Label(new(mid-320,h-55,640,28),game.SoloTest?"혼자 연습 중 · Quest 입력 자동 처리":game.VrReady.Value>0?"Quest 입력 중":"Quest 입력 대기 중",18,Cyan);
+                GUI.matrix=old;
+                return;
+            }
             string hint=running && !Located && Mathf.Abs(Offset)<=2.65f?LookHint:!running?"R  시작    ·    두 사람이 준비되면 시작합니다.":PuzzleCopy.Move;
             if(running && Located)
             {

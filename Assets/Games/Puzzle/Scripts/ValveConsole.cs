@@ -508,7 +508,12 @@ namespace Semicolon.Games.Puzzle
                 status.characterSize=.042f*.18f;
                 footer.characterSize=.035f*.18f;
             }
-            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
+            if(game.FinalSync)
+            {
+                status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
+                footer.text="PC의 Enter와 동시에 집기를 길게 누르세요";
+            }
+            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?(seenResult==PuzzleResult.Won?$"승무원 등급 {game.Rank}  ·  ":"")+PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
             {

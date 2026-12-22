@@ -57,23 +57,45 @@ namespace Semicolon.Games.Puzzle
         double remoteUntil;
         float nextSend;
         bool sent;
+        public bool FinalSync=>Running.Value && Mission==2 && Progress.Value==2;
+        double HoldPhase=>FinalSync?-Seed.Value:PracticeComplete?PracticeEnd.Value:IntroUntil.Value;
+        double lastHoldPhase;
+        public string Rank=>Result.Value!=PuzzleResult.Won?"구조 대기":
+            Mistakes.Value==0 && RemainingSeconds.Value>=30?"S":Mistakes.Value==0?"A":Mistakes.Value==1?"B":"C";
+
+        void SyncTick()
+        {
+            bool press=Keyboard.current?.enterKey.isPressed==true;
+            enterReleased|=!press;
+            bool pc=enterReleased && press;
+            bool vr=Solo || (gripReleased && NetworkManager.ServerTime.Time<remoteUntil);
+            PcReady.Value=pc && vr?Advance(PcReady.Value,true):0;
+            VrReady.Value=vr?1:0;
+            if(PcReady.Value<1)return;
+            Progress.Value=0;
+            Solved.Value=solvesToWin;
+            Finish(true);
+        }
+
         public void SetQuestHold(bool pressed)
         {
-            if(IsHost || (!Instructions && !Practice.Value)){sent=false;return;}
-            if(pressed==sent && (!pressed || Time.unscaledTime<nextSend)) return;
+            if(IsHost || (!Instructions && !Practice.Value && !FinalSync)){sent=false;return;}
+            if(lastHoldPhase==HoldPhase && pressed==sent && (!pressed || Time.unscaledTime<nextSend)) return;
             sent=pressed;
             nextSend=Time.unscaledTime+.12f;
-            HoldRpc(pressed,PracticeComplete?PracticeEnd.Value:IntroUntil.Value);
+            lastHoldPhase=HoldPhase;
+            HoldRpc(pressed,HoldPhase);
         }
 
         [Rpc(SendTo.Server,InvokePermission=RpcInvokePermission.Everyone)]
         void HoldRpc(bool pressed,double intro,RpcParams rpc=default)
         {
             ulong id=rpc.Receive.SenderClientId;
-            if((!Instructions && !Practice.Value) || intro!=(PracticeComplete?PracticeEnd.Value:IntroUntil.Value) || Solo || id==NetworkManager.ServerClientId ||
+            if((!Instructions && !Practice.Value && !FinalSync) || intro!=HoldPhase || Solo || id==NetworkManager.ServerClientId ||
                 !NetworkManager.ConnectedClients.TryGetValue(id,out var c) || !c.PlayerObject ||
                 !c.PlayerObject.TryGetComponent<CoopPlayer>(out var player) ||
                 player.OwnerClientId!=id || player.Role!=CoopPlayer.PlayerRole.VR) return;
+            if(FinalSync && !pressed)gripReleased=true;
             remoteUntil=pressed?NetworkManager.ServerTime.Time+.45:0;
         }
 
@@ -182,7 +204,7 @@ namespace Semicolon.Games.Puzzle
         }
         public void UnlockAt(int sector)
         {
-            if(IsHost && Running.Value && !PracticeComplete && sector==CurrentLeakSector.Value)Unlocked.Value=true;
+            if(IsHost && Running.Value && !PracticeComplete && !FinalSync && sector==CurrentLeakSector.Value)Unlocked.Value=true;
         }
 
         private double nextRemoteInput;
@@ -376,6 +398,12 @@ namespace Semicolon.Games.Puzzle
                 Cell.Value=next;
                 if(next!=Destination)return;
                 if(!ReturnLeg){Progress.Value=1;return;}
+                Unlocked.Value=false;
+                Progress.Value=2;
+                PcReady.Value=VrReady.Value=0;
+                remoteUntil=0;
+                enterReleased=gripReleased=false;
+                return;
             }
             Unlocked.Value=false;
             Progress.Value=0;
@@ -406,6 +434,7 @@ namespace Semicolon.Games.Puzzle
             {
                 if(Briefing) ReadyTick();
                 else if(Practice.Value && Running.Value)PracticeTick();
+                else if(FinalSync)SyncTick();
                 DebugKeys();
             }
         }

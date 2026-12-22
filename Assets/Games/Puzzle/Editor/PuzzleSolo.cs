@@ -418,7 +418,7 @@ namespace Semicolon.Games.Puzzle
                         }
                     }
                 }
-                for(int press=0;press<9 && m.Solved.Value==i;press++)
+                for(int press=0;press<9 && !m.FinalSync && m.Solved.Value==i;press++)
                 {
                     int key=m.PracticeHint-1;
                     Expect(key>=0 && key<4,"valid solo clue");
@@ -426,6 +426,19 @@ namespace Semicolon.Games.Puzzle
                     yield return null;
                     InputSystem.QueueStateEvent(keyboard,new KeyboardState());
                     yield return null;
+                }
+                if(i==4)
+                {
+                    Expect(m.FinalSync && !m.Unlocked.Value,"paired recovery");
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Enter));
+                    yield return new WaitForSecondsRealtime(.35f);
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState());
+                    yield return null;
+                    yield return null;
+                    Expect(m.FinalSync && m.PcReady.Value==0,"release cancels recovery");
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.Enter));
+                    yield return new WaitForSecondsRealtime(PuzzleManager.HoldSeconds+.4f);
+                    InputSystem.QueueStateEvent(keyboard,new KeyboardState());
                 }
                 Expect(m.Solved.Value==i+1,"completed step "+i);
             }
