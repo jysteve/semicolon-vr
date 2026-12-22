@@ -65,8 +65,9 @@ namespace Semicolon.Games.Puzzle
         {
             outpost=new GameObject("Lunar relay station").transform;
             outpost.SetParent(stage,false);
-            outpost.localPosition=new(-2,0,11);
-            outpost.localRotation=Quaternion.Euler(0,12,0);
+            outpost.localPosition=new(4,0,18);
+            outpost.localScale=new(3.2f,2.15f,2.65f);
+            outpost.localRotation=Quaternion.Euler(0,18,0);
             const PrimitiveType block=PrimitiveType.Cube, drum=PrimitiveType.Cylinder;
             Piece(outpost,block,new(0,.18f,0),new(7.8f,.36f,3.7f),Iron);
             Piece(outpost,block,new(0,1.04f,0),new(6,.98f,1.4f),White);
@@ -96,6 +97,28 @@ namespace Semicolon.Games.Puzzle
             Piece(outpost,PrimitiveType.Sphere,dish.localPosition+axis,new(.22f,.22f,.22f),Gold);
             Piece(outpost,drum,new(3.34f,2.12f,0),new(.12f,1.98f,.12f),Iron);
             Piece(outpost,block,new(3.34f,4.1f,0),new(.19f,.25f,.19f),Glow);
+            // Cargo lock with segmented doors, overhead rail and inset guide lamps.
+            Piece(outpost,block,new(1.68f,.88f,-1.65f),new(2.74f,1.76f,1.78f),Iron);
+            Piece(outpost,block,new(1.68f,1.8f,-1.72f),new(2.94f,.16f,1.97f),White);
+            Piece(outpost,block,new(1.68f,.81f,-2.56f),new(2.37f,1.61f,.08f),Black);
+            for(int i=0;i<7;i++)
+                Piece(outpost,block,new(1.68f,.13f+i*.203f,-2.62f),new(2.15f,.17f,.05f),Iron);
+            for(int side=-1;side<=1;side+=2)
+            {
+                float jamb=1.68f+side*1.24f;
+                Piece(outpost,block,new(jamb,.85f,-2.54f),new(.18f,1.7f,.33f),White);
+                Piece(outpost,block,new(jamb,.94f,-2.72f),new(.07f,1.15f,.04f),Gold);
+                Piece(outpost,block,new(1.68f+side*.66f,1.58f,-2.64f),new(.91f,.06f,.08f),Glow);
+                for(int tier=0;tier<3;tier++)
+                    Piece(outpost,block,new(side*3.49f,.6f+tier*.41f,-.24f),new(.5f,.33f,1.84f),tier==1?Gold:White);
+                for(int j=0;j<3;j++)
+                {
+                    float px=side*(4.21f+j*.76f);
+                    Piece(outpost,block,new(px,.54f,.2f),new(.07f,1.08f,.12f),Iron);
+                    Piece(outpost,block,new(px,1.07f,.2f),new(.73f,.1f,1.46f),"25466B").localRotation=Quaternion.Euler(-26,0,0);
+                    Piece(outpost,block,new(px,.77f,-.45f),new(.73f,.055f,.045f),White);
+                }
+            }
         }
 
         void Build()
@@ -264,8 +287,8 @@ namespace Semicolon.Games.Puzzle
             plume.localPosition=new Vector3(0,.47f-plume.localScale.y*.5f,0);
             ship.localPosition=new(0,7*(1-t)*(1-t),0);
             ship.localRotation=Quaternion.Euler(-7*(1-t),-24+24*t,3*Mathf.Sin(t*6)*(1-t));
-            shot.transform.localPosition=new(-7.6f+1.7f*t,3.2f+6*(1-t),-10.2f);
-            shot.transform.LookAt(ship.position+Vector3.up*1.28f);
+            shot.transform.localPosition=new(-7.6f+1.7f*t,4.7f+5.6f*(1-t),-15.4f);
+            shot.transform.LookAt(ship.position+Vector3.up*(1.45f+1.15f*t));
         }
 
         void Fly(bool won,float seconds)

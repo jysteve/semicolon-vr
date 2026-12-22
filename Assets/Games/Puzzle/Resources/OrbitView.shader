@@ -132,10 +132,13 @@ Shader "Puzzle/OrbitView"
         shade+=(.12+local.x*.38)*exp(-abs(crater-1)*10)-(.11+local.x*.4)*(1-smoothstep(.5,1,crater));
         shade*=.65+.32*noise(ground*3.7);
         float2 offset=ground.xz-float2(500,0);
-        float2 baseDelta=offset-float2(-2,11);
-        float2 baseUV=float2(dot(baseDelta,float2(.978,-.208)),dot(baseDelta,float2(.208,.978)));
-        float2 edge=abs(baseUV-float2(.42,.38))-float2(3.94,1.88);
-        shade*=.38+.62*smoothstep(-.12,.48,max(edge.x,edge.y));
+        float2 baseDelta=offset-float2(4,18);
+        float2 baseUV=float2(dot(baseDelta,float2(.951,-.309)),dot(baseDelta,float2(.309,.951)));
+        float2 edge=abs(baseUV-float2(1.15,1.04))-float2(12.7,5.35);
+        float2 lockEdge=abs(baseUV-float2(5.38,-4.6))-float2(4.46,2.6);
+        float2 arrayEdge=abs(float2(abs(baseUV.x)-16,baseUV.y-1.4))-float2(3.7,1.9);
+        float shadow=min(max(edge.x,edge.y),min(max(lockEdge.x,lockEdge.y),max(arrayEdge.x,arrayEdge.y)));
+        shade*=.32+.68*smoothstep(-.22,.84,shadow);
         float height=7*(1-_Approach)*(1-_Approach);
         float2 q=offset-float2(.52,.4)*(height+1.45);
         float body=length(q/float2(1.65,3.6));
