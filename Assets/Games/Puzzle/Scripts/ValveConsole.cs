@@ -137,6 +137,7 @@ namespace Semicolon.Games.Puzzle
         int mode=-1, seed, selected = -1;
         float lastPress = -1;
         PuzzleHands hands;
+        int previewStep;
         bool aligned, aimed;
         float lastPointerTime;
         Quaternion originRotation;
@@ -359,7 +360,6 @@ namespace Semicolon.Games.Puzzle
             go.SetActive(false);
         }
 
-        int previewStep;
         void Preview(bool open)
         {
             if (open)
