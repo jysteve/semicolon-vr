@@ -123,8 +123,13 @@ namespace Semicolon.Games.Puzzle
             stride.y=0;
             var kb=Keyboard.current;
             float dt=Time.deltaTime;
+<<<<<<< Updated upstream
             bool active=game.Running.Value && !game.PracticeComplete && !preview &&
                 runner.enabled && runner.isGrounded && dt>0 && kb!=null;
+=======
+            bool active=game.Result.Value==PuzzleResult.None && !game.Briefing && !game.PracticeComplete && !preview &&
+                runner.enabled && dt>0 && kb!=null;
+>>>>>>> Stashed changes
             bool moving=active && (kb.wKey.isPressed || kb.sKey.isPressed || kb.aKey.isPressed || kb.dKey.isPressed)
                 && stride.sqrMagnitude>.0000001f && stride.magnitude<=dt*8;
             bool fast=moving && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
@@ -135,9 +140,38 @@ namespace Semicolon.Games.Puzzle
             float distance=Vector3.ProjectOnPlane(runner.transform.position-lastStep,Vector3.up).magnitude;
             lastStep=runner.transform.position;
             view.fieldOfView=normalFov+7*sprint;
+<<<<<<< Updated upstream
             if(!moving || !game.cameraBob)return 0;
             stepPhase+=distance*3.4f;
             return Mathf.Sin(stepPhase)*.011f*Mathf.Clamp01(distance/(dt*6.4f));
+=======
+            // Jumping preserves sprint acceleration and FOV. Only contact-dependent footsteps/bob fade in the air.
+            bool walking=moving && runner.isGrounded;
+            float speed=walking?distance/dt:0;
+            if(walking)
+            {
+                float previous=stepPhase;
+                stepPhase+=distance/Mathf.Lerp(1.65f,2.05f,sprint);
+                if(Mathf.FloorToInt(previous)!=Mathf.FloorToInt(stepPhase))
+                {
+                    boots.pitch=(Mathf.FloorToInt(stepPhase)%2==0?.95f:1.04f)+sprint*.08f;
+                    boots.PlayOneShot(footfall,.29f+sprint*.13f);
+                }
+            }
+            if(!game.cameraBob || preview || game.Briefing || game.Result.Value!=PuzzleResult.None)
+            {
+                stepWeight=0;
+                return gait=Vector3.zero;
+            }
+            stepWeight=Mathf.MoveTowards(stepWeight,Mathf.Clamp01(speed/4),dt*8);
+            float phase=stepPhase*Mathf.PI;
+            float contact=Mathf.Repeat(stepPhase,1);
+            float roll=Mathf.Sin(phase-.37f);
+            float rise=.032f*Mathf.Sin(contact*Mathf.PI)-.016f-.012f*Mathf.Exp(-contact*12);
+            var target=new Vector3(.023f*roll,rise,.012f*Mathf.Sin(2*phase-.5f));
+            gait=Vector3.Lerp(gait,target*stepWeight*(1+.42f*sprint),1-Mathf.Exp(-dt*26));
+            return gait;
+>>>>>>> Stashed changes
         }
 
         int roundSeed;

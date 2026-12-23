@@ -18,19 +18,26 @@ namespace Semicolon.Core
         private Camera questCamera;
         private TextMesh addressLabel, statusLabel, inputLabel;
         private string address = "";
-        private GameObject panel, mapPanel, gamePanel, testPanel, puzzlePanel, battlePanel, currentPanel;
+        private GameObject panel, mapPanel, gamePanel, testPanel, puzzlePanel, battlePanel, resultPanel, currentPanel;
         private TextMesh mapStatusLabel, gameStatusLabel;
+        private TextMesh resultTitleLabel, resultMessageLabel, resultDetailLabel;
+        private bool resultActive;
         private bool gameMenuOpen;
         public static QuestConnectionPanel Instance { get; private set; }
         public Camera ViewCamera => questCamera;
+<<<<<<< Updated upstream
         public bool IsGameMenuOpen => gameMenuOpen;
+=======
+        public XRInputSubsystem TrackingInputSubsystem => inputSubsystem;
+        public bool IsGameMenuOpen => gameMenuOpen || resultActive;
+>>>>>>> Stashed changes
         public bool IsHeadTracked => headTrackedLastFrame || (Application.isEditor && previewInEditor);
         private readonly List<XRInputSubsystem> inputSubsystems = new();
         private readonly List<XRDisplaySubsystem> displaySubsystems = new();
         private readonly List<UnityEngine.XR.InputDevice> leftControllers = new();
         private XRInputSubsystem inputSubsystem;
         private XRDisplaySubsystem displaySubsystem;
-        private bool headTrackedLastFrame, headsetWasAbsent;
+        private bool headTrackedLastFrame, headsetWasAbsent, trackingRefreshPending;
         private float lastPoseUpdate;
         private bool previousMenuPressed;
         private float previewYaw, previewPitch;
@@ -74,6 +81,7 @@ namespace Semicolon.Core
             panelMaterial = new Material(baseMaterial);
             BuildPanel();
             BuildMapPanels();
+            Font.textureRebuilt += RefreshResultFont;
             leftPointer = CreatePointer(XRNode.LeftHand, "Left");
             rightPointer = CreatePointer(XRNode.RightHand, "Right");
             leftHandPointer = CreatePointer(XRNode.LeftHand, "Left Hand");
@@ -171,7 +179,61 @@ namespace Semicolon.Core
             Key("RESTART", new Vector3(0f, .10f, -.035f), .7f);
             Key("MAP SELECT", new Vector3(0f, -.08f, -.035f), .7f);
             Key("RESUME", new Vector3(0f, -.26f, -.035f), .7f);
+            BuildResultPanel();
             currentPanel = panel;
+        }
+
+        private void BuildResultPanel()
+        {
+            resultPanel = new GameObject("QuestGameResultPanel");
+            AttachToView(resultPanel);
+            currentPanel = resultPanel;
+            var background = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            background.name = "Result background";
+            background.transform.SetParent(resultPanel.transform, false);
+            background.transform.localScale = new Vector3(1.28f, .94f, .025f);
+            SetColor(background, new Color(.055f, .085f, .15f));
+            var accent = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            accent.name = "Success accent";
+            accent.transform.SetParent(resultPanel.transform, false);
+            accent.transform.localPosition = new Vector3(0f, .445f, -.025f);
+            accent.transform.localScale = new Vector3(1.28f, .035f, .01f);
+            SetColor(accent, new Color(.25f, .9f, .65f), BackgroundQueue + 1);
+            Destroy(accent.GetComponent<Collider>());
+            resultTitleLabel = Label("", new Vector3(0f, .29f, -.03f), .067f);
+            resultTitleLabel.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(.36f, 1f, .76f));
+            resultMessageLabel = Label("", new Vector3(0f, .17f, -.03f), .038f);
+            resultDetailLabel = Label("", new Vector3(0f, -.015f, -.03f), .058f);
+            Key("RESTART", new Vector3(-.29f, -.29f, -.035f), .51f);
+            Key("MAP SELECT", new Vector3(.29f, -.29f, -.035f), .51f);
+        }
+
+        public void ShowGameResult(string title, string message, string detail)
+        {
+            if (resultPanel == null) return;
+            if (!resultActive)
+            {
+                resultActive = true;
+                gameMenuOpen = false;
+                foreach (var pointer in new[] { leftPointer, rightPointer, leftHandPointer, rightHandPointer })
+                    if (pointer != null) pointer.wasPressed = true;
+            }
+            if (resultTitleLabel.text != title) resultTitleLabel.text = title;
+            if (resultMessageLabel.text != message) resultMessageLabel.text = message;
+            if (resultDetailLabel.text != detail) resultDetailLabel.text = detail;
+        }
+
+        private void RefreshResultFont(Font font)
+        {
+            foreach (var label in new[] { resultTitleLabel, resultMessageLabel, resultDetailLabel })
+                if (label != null && label.font == font)
+                    label.GetComponent<Renderer>().sharedMaterial.mainTexture = font.material.mainTexture;
+        }
+
+        public void ClearGameResult()
+        {
+            resultActive = false;
+            if (resultPanel != null) resultPanel.SetActive(false);
         }
 
         private void AttachToView(GameObject view)
@@ -261,6 +323,7 @@ namespace Semicolon.Core
             var device = InputDevices.GetDeviceAtXRNode(pointer.node);
             if (!device.isValid ||
                 (device.characteristics & InputDeviceCharacteristics.HandTracking) != 0 ||
+                (device.TryGetFeatureValue(CommonUsages.isTracked, out bool tracked) && !tracked) ||
                 !device.TryGetFeatureValue(CommonUsages.devicePosition, out Vector3 position) ||
                 !device.TryGetFeatureValue(CommonUsages.deviceRotation, out Quaternion rotation))
             {
@@ -294,7 +357,7 @@ namespace Semicolon.Core
             pointer.line.enabled = false;
             pointer.hand.SetActive(false);
             pointer.dot.SetActive(false);
-            pointer.wasPressed = false;
+            pointer.wasPressed = true;
         }
 
         private void DrawPointer(Pointer pointer, Ray ray, bool pressed)
@@ -338,6 +401,7 @@ namespace Semicolon.Core
             if (Instance != this) return;
             Instance = null;
             SceneManager.sceneLoaded -= OnSceneLoaded;
+            Font.textureRebuilt -= RefreshResultFont;
             Application.onBeforeRender -= UpdateHeadPoseBeforeRender;
             if (inputSubsystem != null) inputSubsystem.trackingOriginUpdated -= OnTrackingOriginUpdated;
             if (displaySubsystem != null) displaySubsystem.displayFocusChanged -= OnDisplayFocusChanged;
@@ -347,27 +411,50 @@ namespace Semicolon.Core
             if (testPanel != null) Destroy(testPanel);
             if (puzzlePanel != null) Destroy(puzzlePanel);
             if (battlePanel != null) Destroy(battlePanel);
+            if (resultPanel != null) Destroy(resultPanel);
             if (panelMaterial != null) Destroy(panelMaterial);
         }
 
         private void OnApplicationPause(bool paused)
         {
-            if (Instance == this && !paused) RefreshTracking();
+            if (Instance != this) return;
+            if (paused) headTrackedLastFrame = false;
+            else RefreshTracking();
         }
 
         private void OnApplicationFocus(bool focused)
         {
-            if (Instance == this && focused) RefreshTracking();
+            if (Instance != this) return;
+            if (!focused) headTrackedLastFrame = false;
+            else RefreshTracking();
         }
 
         private void OnSceneLoaded(Scene scene, LoadSceneMode mode)
         {
             gameMenuOpen = false;
+            ClearGameResult();
             GameMessage = null;
             RefreshTracking();
         }
 
+<<<<<<< Updated upstream
         private void RefreshTracking() => QuestHandInput.Refresh();
+=======
+        private void RefreshTracking() => trackingRefreshPending = true;
+
+        private void ApplyTrackingRefresh()
+        {
+            if (!trackingRefreshPending) return;
+            trackingRefreshPending = false;
+            QuestHandInput.Refresh();
+            TrackingRevision++;
+            previousMenuPressed = true;
+            if (leftPointer != null) leftPointer.wasPressed = true;
+            if (rightPointer != null) rightPointer.wasPressed = true;
+            if (leftHandPointer != null) leftHandPointer.wasPressed = true;
+            if (rightHandPointer != null) rightHandPointer.wasPressed = true;
+        }
+>>>>>>> Stashed changes
 
         private void OnTrackingOriginUpdated(XRInputSubsystem subsystem) => RefreshTracking();
 
@@ -380,23 +467,38 @@ namespace Semicolon.Core
         {
             if (inputSubsystem == null || !inputSubsystem.running)
             {
-                if (inputSubsystem != null) inputSubsystem.trackingOriginUpdated -= OnTrackingOriginUpdated;
+                var previous = inputSubsystem;
+                if (previous != null) previous.trackingOriginUpdated -= OnTrackingOriginUpdated;
                 SubsystemManager.GetSubsystems(inputSubsystems);
                 inputSubsystem = inputSubsystems.Find(subsystem => subsystem.running);
-                if (inputSubsystem != null) inputSubsystem.trackingOriginUpdated += OnTrackingOriginUpdated;
+                if (inputSubsystem != null)
+                {
+                    inputSubsystem.trackingOriginUpdated += OnTrackingOriginUpdated;
+                    if (inputSubsystem != previous) RefreshTracking();
+                }
             }
             if (displaySubsystem == null || !displaySubsystem.running)
             {
-                if (displaySubsystem != null) displaySubsystem.displayFocusChanged -= OnDisplayFocusChanged;
+                var previous = displaySubsystem;
+                if (previous != null) previous.displayFocusChanged -= OnDisplayFocusChanged;
                 SubsystemManager.GetSubsystems(displaySubsystems);
                 displaySubsystem = displaySubsystems.Find(subsystem => subsystem.running);
-                if (displaySubsystem != null) displaySubsystem.displayFocusChanged += OnDisplayFocusChanged;
+                if (displaySubsystem != null)
+                {
+                    displaySubsystem.displayFocusChanged += OnDisplayFocusChanged;
+                    if (displaySubsystem != previous) RefreshTracking();
+                }
             }
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
             if (head.TryGetFeatureValue(CommonUsages.userPresence, out bool present))
             {
                 if (present && headsetWasAbsent) RefreshTracking();
                 headsetWasAbsent = !present;
+            }
+            else if (headsetWasAbsent)
+            {
+                headsetWasAbsent = false;
+                RefreshTracking();
             }
         }
 
@@ -414,21 +516,31 @@ namespace Semicolon.Core
         private bool ReadHeadPose()
         {
             bool positionTracked = false, rotationTracked = false;
+            Vector3 position = questCamera.transform.localPosition;
+            Quaternion rotation = questCamera.transform.localRotation;
             InputTracking.GetNodeStates(nodeStates);
             foreach (var state in nodeStates)
             {
-                if (state.nodeType != XRNode.Head) continue;
-                if (state.TryGetPosition(out var position))
-                { questCamera.transform.localPosition = position; positionTracked = true; }
-                if (state.TryGetRotation(out var rotation))
-                { questCamera.transform.localRotation = rotation; rotationTracked = true; }
+                if (state.nodeType != XRNode.Head || !state.tracked) continue;
+                if (state.TryGetPosition(out var trackedPosition))
+                { position = trackedPosition; positionTracked = true; }
+                if (state.TryGetRotation(out var trackedRotation))
+                { rotation = trackedRotation; rotationTracked = true; }
             }
             var head = InputDevices.GetDeviceAtXRNode(XRNode.Head);
-            if (!positionTracked && head.TryGetFeatureValue(CommonUsages.devicePosition, out var headPosition))
-            { questCamera.transform.localPosition = headPosition; positionTracked = true; }
-            if (!rotationTracked && head.TryGetFeatureValue(CommonUsages.deviceRotation, out var headRotation))
-            { questCamera.transform.localRotation = headRotation; rotationTracked = true; }
-            return positionTracked && rotationTracked && !headsetWasAbsent;
+            bool deviceTracked = head.isValid &&
+                (!head.TryGetFeatureValue(CommonUsages.isTracked, out bool isTracked) || isTracked);
+            if (!positionTracked && deviceTracked && head.TryGetFeatureValue(CommonUsages.devicePosition, out var headPosition))
+            { position = headPosition; positionTracked = true; }
+            if (!rotationTracked && deviceTracked && head.TryGetFeatureValue(CommonUsages.deviceRotation, out var headRotation))
+            { rotation = headRotation; rotationTracked = true; }
+            // Presence can remain stale when the runtime replaces its head device. Pose validity
+            // determines whether the tracking origin can be updated; presence is a refresh signal.
+            if (!positionTracked || !rotationTracked || float.IsNaN(position.sqrMagnitude) ||
+                float.IsInfinity(position.sqrMagnitude) || !(Mathf.Abs(Quaternion.Dot(rotation, rotation) - 1f) < .1f))
+                return false;
+            questCamera.transform.SetLocalPositionAndRotation(position, rotation.normalized);
+            return true;
         }
 
         private void UpdateHeadPoseBeforeRender()
@@ -464,20 +576,29 @@ namespace Semicolon.Core
                 WatchTrackingLifecycle();
                 WatchHeadPose(ReadHeadPose());
             }
+            ApplyTrackingRefresh();
             bool connected = Unity.Netcode.NetworkManager.Singleton != null &&
                 Unity.Netcode.NetworkManager.Singleton.IsConnectedClient;
             string scene = SceneManager.GetActiveScene().name;
             bool inLobby = scene == "Bootstrap";
             if (inLobby) gameMenuOpen = false;
+<<<<<<< Updated upstream
             bool menuPressed = LeftControllerMenuPressed();
             if (menuPressed && !previousMenuPressed && !inLobby && connected) gameMenuOpen = !gameMenuOpen;
+=======
+            if (!connected || inLobby) ClearGameResult();
+            bool showResult = resultActive && connected && !inLobby;
+            bool menuPressed = LeftMenuButtonPressed();
+            if (menuPressed && !previousMenuPressed && !inLobby && connected && !showResult) gameMenuOpen = !gameMenuOpen;
+>>>>>>> Stashed changes
             previousMenuPressed = menuPressed;
             panel.SetActive(!connected);
             mapPanel.SetActive(inLobby && connected);
-            gamePanel.SetActive(scene == "JumpMap" && connected && gameMenuOpen);
-            testPanel.SetActive(scene == "TestRoom" && connected && gameMenuOpen);
-            puzzlePanel.SetActive(scene == "PuzzleStation" && connected && gameMenuOpen);
-            battlePanel.SetActive(scene == "BattleArena" && connected && gameMenuOpen);
+            gamePanel.SetActive(scene == "JumpMap" && connected && gameMenuOpen && !showResult);
+            testPanel.SetActive(scene == "TestRoom" && connected && gameMenuOpen && !showResult);
+            puzzlePanel.SetActive(scene == "PuzzleStation" && connected && gameMenuOpen && !showResult);
+            battlePanel.SetActive(scene == "BattleArena" && connected && gameMenuOpen && !showResult);
+            resultPanel.SetActive(showResult);
             Physics.SyncTransforms();
             if (statusLabel != null && session != null) statusLabel.text = session.Status;
             if (mapStatusLabel != null) mapStatusLabel.text = connected ? "Choose a map with your hands" : "Waiting for host";
@@ -489,7 +610,11 @@ namespace Semicolon.Core
             }
             foreach (var key in keys)
                 key.collider.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(.18f, .3f, .48f));
+<<<<<<< Updated upstream
             if ((scene == "PuzzleStation" || scene == "BattleArena") && connected && !gameMenuOpen)
+=======
+            if ((scene == "JumpMap" || scene == "PuzzleStation" || scene == "BattleArena") && connected && !IsGameMenuOpen)
+>>>>>>> Stashed changes
             {
                 HidePointer(leftPointer);
                 HidePointer(rightPointer);

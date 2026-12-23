@@ -14,6 +14,18 @@ namespace Semicolon.Core
         [SerializeField] private Camera playerCamera;
         private CharacterController motor;
         private float verticalSpeed, pitch;
+<<<<<<< Updated upstream
+=======
+        private float lastGroundedTime = float.NegativeInfinity;
+        private float jumpRequestedTime = float.NegativeInfinity;
+        private Vector3 platformMotion;
+        private float? movementSpeedOverride;
+        private bool sprintEnabled = true;
+        private bool movementPaused;
+        public float WalkSpeed => speed;
+        public void SetMovementSpeedOverride(float? value) => movementSpeedOverride = value;
+        public bool IsGrounded => motor != null && motor.enabled && motor.isGrounded;
+>>>>>>> Stashed changes
         private readonly NetworkVariable<Vector3> sharedPosition = new(writePerm: NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<Quaternion> sharedRotation = new(writePerm: NetworkVariableWritePermission.Owner);
         private float lastSceneRequestTime;
@@ -66,6 +78,12 @@ namespace Semicolon.Core
                 return;
             }
             bool inBattle = sceneName == "BattleArena";
+<<<<<<< Updated upstream
+=======
+            movementSpeedOverride = null;
+            movementPaused = false;
+            sprintEnabled = sceneName != "JumpMap";
+>>>>>>> Stashed changes
             if (playerCamera != null) playerCamera.gameObject.SetActive(!inBattle);
             if (inBattle)
             {
@@ -87,7 +105,7 @@ namespace Semicolon.Core
         {
             if (!IsSpawned) return;
             if (!IsOwner) { transform.SetPositionAndRotation(Vector3.Lerp(transform.position, sharedPosition.Value, Time.deltaTime * 15), Quaternion.Slerp(transform.rotation, sharedRotation.Value, Time.deltaTime * 15)); return; }
-            if (Role == PlayerRole.PC && motor.enabled) DrivePc();
+            if (Role == PlayerRole.PC && motor.enabled && !movementPaused) DrivePc();
             if (Vector3.Distance(sharedPosition.Value, transform.position) > .01f) sharedPosition.Value = transform.position;
             if (Quaternion.Angle(sharedRotation.Value, transform.rotation) > .5f) sharedRotation.Value = transform.rotation;
         }
@@ -104,10 +122,24 @@ namespace Semicolon.Core
             if (keyboard.sKey.isPressed) move -= transform.forward;
             if (keyboard.dKey.isPressed) move += transform.right;
             if (keyboard.aKey.isPressed) move -= transform.right;
+<<<<<<< Updated upstream
             bool sprinting = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
             motor.Move(move.normalized * (sprinting ? sprintSpeed : speed) * Time.deltaTime);
             if (motor.isGrounded && verticalSpeed < 0) verticalSpeed = -1;
             if (motor.isGrounded && keyboard.spaceKey.wasPressedThisFrame) verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * Physics.gravity.y);
+=======
+            bool sprinting = sprintEnabled && (keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed);
+            // isGrounded describes the last Move call. Keep horizontal and vertical motion
+            // in one Move so walking cannot erase the grounding result before jump input.
+            if (motor.isGrounded && verticalSpeed <= 0f) lastGroundedTime = Time.time;
+            if (keyboard.spaceKey.wasPressedThisFrame) jumpRequestedTime = Time.time;
+            if (Time.time - lastGroundedTime <= .12f && Time.time - jumpRequestedTime <= .15f)
+            {
+                verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * Physics.gravity.y);
+                lastGroundedTime = jumpRequestedTime = float.NegativeInfinity;
+            }
+            else if (motor.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f;
+>>>>>>> Stashed changes
             verticalSpeed += Physics.gravity.y * Time.deltaTime;
             motor.Move(Vector3.up * verticalSpeed * Time.deltaTime);
             if (keyboard.eKey.wasPressedThisFrame && playerCamera != null && Physics.Raycast(playerCamera.transform.position, playerCamera.transform.forward, out var hit, interactDistance))
@@ -115,6 +147,33 @@ namespace Semicolon.Core
             if (keyboard.escapeKey.wasPressedThisFrame) Cursor.lockState = CursorLockMode.None;
         }
 
+<<<<<<< Updated upstream
+=======
+        public void SetMovementPaused(bool paused)
+        {
+            if (!IsOwner || Role != PlayerRole.PC) return;
+            movementPaused = paused;
+            if (paused)
+            {
+                ResetMovement();
+                Cursor.lockState = CursorLockMode.None;
+                Cursor.visible = true;
+            }
+        }
+
+        public void ResetMovement()
+        {
+            verticalSpeed = 0f;
+            platformMotion = Vector3.zero;
+            lastGroundedTime = jumpRequestedTime = float.NegativeInfinity;
+        }
+
+        public void CarryByPlatform(Vector3 displacement)
+        {
+            if (IsOwner && Role == PlayerRole.PC) platformMotion += displacement;
+        }
+
+>>>>>>> Stashed changes
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]
         public void RequestSceneRpc(string sceneName, bool restart = false, RpcParams rpcParams = default)
         {

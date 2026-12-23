@@ -173,6 +173,35 @@ namespace Semicolon.Games.Puzzle
             InputSystem.QueueStateEvent(keyboard, new KeyboardState(Key.W));
             for (int frame = 0; frame < 5; frame++) yield return null;
             Expect(pc.transform.position.z > start.z && pc.transform.position.y > -0.3f, "walk forward");
+<<<<<<< Updated upstream
+=======
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W,Key.LeftShift));
+            yield return new WaitForSeconds(.55f);
+            float z0=pc.transform.position.z, t0=Time.time;
+            yield return new WaitForSeconds(.48f);
+            float speed=(pc.transform.position.z-z0)/(Time.time-t0);
+            Debug.Log($"[Puzzle] sprint speed {speed:F2} m/s, FOV delta {walkingCamera.fieldOfView-originalFov:F2}");
+            Expect(speed>5.5f && speed<7.3f,"sprint speed");
+            Expect(Mathf.Abs(walkingCamera.fieldOfView-originalFov-7)<.3f,"sprint FOV");
+            float beforeJump=pc.transform.position.y;
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W,Key.LeftShift,Key.Space));
+            yield return new WaitForSeconds(.18f);
+            Expect(!pc.IsGrounded && pc.transform.position.y>beforeJump+.2f,"sprint jump");
+            Expect(Mathf.Abs(walkingCamera.fieldOfView-originalFov-7)<.3f,"sprint FOV stays continuous in the air");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W,Key.LeftShift));
+            yield return new WaitForSeconds(1f);
+            Expect(pc.IsGrounded && Mathf.Abs(walkingCamera.fieldOfView-originalFov-7)<.3f,"sprint FOV maintained on landing");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState(Key.W));
+            yield return new WaitForSeconds(.42f);
+            z0=pc.transform.position.z;
+            t0=Time.time;
+            yield return new WaitForSeconds(.42f);
+            Expect(Mathf.Abs((pc.transform.position.z-z0)/(Time.time-t0)-4)<.5f,"return to walk");
+            Expect(Mathf.Abs(walkingCamera.fieldOfView-originalFov)<.3f,"restore walk FOV");
+            InputSystem.QueueStateEvent(keyboard,new KeyboardState());
+            yield return null;
+            pc.GetComponent<CharacterController>().Move(Vector3.back*pc.transform.position.z);
+>>>>>>> Stashed changes
             if(System.Environment.GetEnvironmentVariable("PUZZLE_CAPTURE")=="1")
             {
                 InputSystem.QueueStateEvent(keyboard,new KeyboardState());

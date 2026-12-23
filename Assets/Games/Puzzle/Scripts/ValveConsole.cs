@@ -268,7 +268,54 @@ namespace Semicolon.Games.Puzzle
         Transform intro;
         TextMesh message,skip;
         Font introFont;
-        readonly LineRenderer[] arcs=new LineRenderer[2];
+        const int ReadySegments = 60;
+        readonly Mesh[] readyArcs = new Mesh[2];
+        readonly Mesh[] readyTracks = new Mesh[2];
+        bool readyTrackVisible;
+        readonly float[] shownReady = { -1f, -1f };
+
+        private Mesh CreateReadyArc(string name, Material material)
+        {
+            var part = new GameObject(name, typeof(MeshFilter), typeof(MeshRenderer));
+            part.transform.SetParent(intro, false);
+            // The background also uses ZTest Always. Explicit queues keep every portion of
+            // the ready ring in front of it, regardless of the mesh bounds or eye rotation.
+            part.GetComponent<MeshRenderer>().sharedMaterial = material;
+            var mesh = new Mesh { name = name };
+            mesh.MarkDynamic();
+            part.GetComponent<MeshFilter>().sharedMesh = mesh;
+            meshes.Add(mesh);
+            return mesh;
+        }
+
+        private static void FillReadyArc(Mesh mesh, int side, float progress)
+        {
+            progress = Mathf.Clamp01(progress);
+            int segments = Mathf.CeilToInt(progress * ReadySegments);
+            mesh.Clear();
+            if (segments == 0) return;
+            var vertices = new Vector3[(segments + 1) * 2];
+            var triangles = new int[segments * 6];
+            for (int i = 0; i <= segments; i++)
+            {
+                float angle = Mathf.PI * progress * i / segments;
+                Vector3 direction = new Vector3((side == 0 ? -1 : 1) * Mathf.Sin(angle), Mathf.Cos(angle), 0f);
+                Vector3 center = new Vector3(direction.x * .119f, -.43f + direction.y * .099f, -.015f);
+                vertices[i * 2] = center - direction * .0065f;
+                vertices[i * 2 + 1] = center + direction * .0065f;
+                if (i == segments) continue;
+                int a = i * 2, t = i * 6;
+                triangles[t] = a;
+                triangles[t + 1] = a + 1;
+                triangles[t + 2] = a + 2;
+                triangles[t + 3] = a + 1;
+                triangles[t + 4] = a + 3;
+                triangles[t + 5] = a + 2;
+            }
+            mesh.vertices = vertices;
+            mesh.triangles = triangles;
+            mesh.RecalculateBounds();
+        }
         void InstructionScreen()
         {
             if(!intro)
@@ -287,19 +334,25 @@ namespace Semicolon.Games.Puzzle
                 }
                 skip=Label(new(0,-.25f,0),.017f,Color.white);
                 skip.transform.SetParent(intro,false);
+<<<<<<< Updated upstream
                 skip.font=message.font;
                 skip.GetComponent<Renderer>().sharedMaterial=message.GetComponent<Renderer>().sharedMaterial;
                 for(int i=0;i<2;i++)
+=======
+                SetLabelFont(skip,message.font);
+                var ringTrack = Paint(new Color(.25f, .32f, .4f, 1f));
+                ringTrack.renderQueue = PanelQueue + 10;
+                for (int i = 0; i < 2; i++)
+>>>>>>> Stashed changes
                 {
-                    var l=new GameObject("Ready arc").AddComponent<LineRenderer>();
-                    l.transform.SetParent(intro,false);
-                    l.useWorldSpace=false;
-                    l.sharedMaterial=i==0?cyan:light;
-                    l.startWidth=l.endWidth=.013f;
-                    arcs[i]=l;
+                    readyTracks[i] = CreateReadyArc("Ready ring track", ringTrack);
+                    var fill = Paint(i == 0 ? new Color(.25f, .9f, 1f) : new Color(1f, .7f, .24f));
+                    fill.renderQueue = PanelQueue + 20;
+                    readyArcs[i] = CreateReadyArc("Ready ring progress", fill);
                 }
             }
             foreach(Transform child in board) child.gameObject.SetActive(child==intro?game.Briefing:!game.Briefing);
+<<<<<<< Updated upstream
             if(!game.Briefing)return;
             skip.text=game.VrReady.Value>=1?"준비 완료":game.Instructions?PuzzleCopy.Skip:"";
             message.text=!game.Instructions?StationDeck.Transmission(game.BriefingTime):
@@ -313,6 +366,47 @@ namespace Semicolon.Games.Puzzle
                     float a=j*Mathf.PI/60;
                     arcs[i].SetPosition(j,new((i==0?-1:1)*.119f*Mathf.Sin(a),-.25f+.119f*Mathf.Cos(a),0));
                 }
+=======
+            if(!game.Briefing)
+            {
+                if(!game.SoloTest) board.SetPositionAndRotation(boardHome,Quaternion.identity);
+                mode=-2;
+                return;
+            }
+            if(!game.SoloTest && eye)
+            {
+                board.gameObject.SetActive(true);
+                board.SetPositionAndRotation(eye.transform.position+eye.transform.forward*Depth,eye.transform.rotation);
+            }
+            skip.text=game.VrReady.Value>=1?"VR 준비 완료":game.Instructions?PuzzleCopy.Skip:"";
+            if (!game.Instructions)
+            {
+                message.characterSize=.027f*.18f;
+                message.text="달 기지 / 긴급 교신\n"+StationDeck.Transmission(game.BriefingTime);
+            }
+            else
+            {
+                message.characterSize=.021f*.18f;
+                string pcStatus=game.PcReady.Value>=1?"준비 완료":"준비 중";
+                string vrStatus=game.VrReady.Value>=1?"준비 완료":"준비 중";
+                message.text="두 사람이 함께 비상 착륙을 준비한다\n\n"+
+                    $"PC · 현장 탐색  [{pcStatus}]\n이동 WASD · 시점 마우스 · 문 열기 E · 달리기 Shift\n코드, 순서, 배선, 항로를 VR 팀원에게 알려 주세요.\n\n"+
+                    $"VR · 장치 조작  [{vrStatus}]\n"+PuzzleCopy.Quest+"\nPC 팀원의 안내를 기다려 주세요.\n\n"+
+                    PuzzleCopy.Rules+"\n"+PuzzleCopy.Ready;
+            }
+            bool instructions = game.Instructions;
+            if (readyTrackVisible != instructions)
+            {
+                readyTrackVisible = instructions;
+                for (int i = 0; i < 2; i++) FillReadyArc(readyTracks[i], i, instructions ? 1f : 0f);
+            }
+            for (int i = 0; i < 2; i++)
+            {
+                float progress = instructions ? Mathf.Clamp01(i == 0 ? game.PcReady.Value : game.VrReady.Value) : 0f;
+                if (Mathf.Approximately(shownReady[i], progress)) continue;
+                shownReady[i] = progress;
+                FillReadyArc(readyArcs[i], i, progress);
+>>>>>>> Stashed changes
             }
         }
 
@@ -408,7 +502,7 @@ namespace Semicolon.Games.Puzzle
                         Align(eye.transform.localPosition, eye.transform.localRotation);
                         questRig.SetPositionAndRotation(originRotation * -origin, originRotation);
                     }
-                    if (!tracked) aligned = false;
+                    // Keep the last aligned tracking space if only the head pose is temporarily unavailable.
                 }
                 else
                 {
@@ -429,7 +523,7 @@ namespace Semicolon.Games.Puzzle
                 bool menuOpen = lobby && lobby.IsGameMenuOpen;
                 for (int i=0;i<2;i++)
                 {
-                    if (menuOpen || !tracked || !Pointer(i,out var ray,out bool pressed))
+                    if (menuOpen || !aligned || !Pointer(i,out var ray,out bool pressed))
                     {
                         rays[i].enabled=false;
                         held[i]=true;
@@ -518,6 +612,7 @@ namespace Semicolon.Games.Puzzle
                 pressed=false;
                 ray=default;
                 if (!device.isValid || (device.characteristics & InputDeviceCharacteristics.HandTracking)!=0 ||
+                    (device.TryGetFeatureValue(CommonUsages.isTracked,out bool controllerTracked) && !controllerTracked) ||
                     !device.TryGetFeatureValue(CommonUsages.devicePosition,out p) ||
                     !device.TryGetFeatureValue(CommonUsages.deviceRotation,out q) ||
                     !device.TryGetFeatureValue(CommonUsages.triggerButton,out pressed)) return false;

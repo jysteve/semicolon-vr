@@ -2,6 +2,7 @@ using UnityEngine;
 #if ENABLE_INPUT_SYSTEM
 using UnityEngine.InputSystem;
 #endif
+using Semicolon.Games.BattleArena;
 
 [RequireComponent(typeof(CharacterController))]
 public class PCPlayerController : MonoBehaviour
@@ -18,7 +19,7 @@ public class PCPlayerController : MonoBehaviour
     [Header("Dash")]
     [SerializeField] private float dashSpeed = 14f;
     [SerializeField] private float dashDuration = 0.18f;
-    [SerializeField] private float dashCooldown = 1f;
+    [SerializeField] private float dashCooldown = 3f;
 
     [Header("Mouse Look")]
     [SerializeField] private Transform playerCamera;
@@ -36,13 +37,23 @@ public class PCPlayerController : MonoBehaviour
     private float standingHeight;
     private Vector3 standingCenter;
     private float standingCameraHeight;
+    private bool roundControlEnabled = true;
+    private float moveBonus;
+    private BattleArenaAudio audioEffects;
+    public Camera ViewCamera => playerCamera ? playerCamera.GetComponent<Camera>() : null;
+    public void SetRemotePose(float height, float cooldown)
+    {
+        characterController.height = height;
+        characterController.center = standingCenter + Vector3.up * (height - standingHeight) * .5f;
+        dashCooldownRemaining = cooldown;
+    }
     public float DashCooldownRemaining => dashCooldownRemaining;
     public float DashCooldownReady => dashCooldown <= 0f ? 1f : 1f - Mathf.Clamp01(dashCooldownRemaining / dashCooldown);
-    public Camera ViewCamera => playerCamera != null ? playerCamera.GetComponent<Camera>() : null;
 
     private void Awake()
     {
         characterController = GetComponent<CharacterController>();
+        audioEffects = FindAnyObjectByType<BattleArenaAudio>();
         characterController.minMoveDistance = 0f;
 
         if (playerCamera == null && Camera.main != null)
@@ -51,24 +62,17 @@ public class PCPlayerController : MonoBehaviour
         if (playerCamera != null)
         {
             playerCamera.SetParent(transform, false);
-            playerCamera.localPosition = new Vector3(0f, characterController.center.y + characterController.height * .3f, 0f);
+            playerCamera.localPosition = new Vector3(0f, characterController.center.y + characterController.height * .5f - .215f, 0f);
             playerCamera.localRotation = Quaternion.identity;
         }
+
+        ArenaCharacterFactory.BuildPc(transform);
 
         standingHeight = characterController.height;
         standingCenter = characterController.center;
         standingCameraHeight = playerCamera != null ? playerCamera.localPosition.y : 1.6f;
         crouchHeight = Mathf.Clamp(crouchHeight, characterController.radius * 2f, standingHeight);
-        crouchCameraHeight = standingCameraHeight - (standingHeight - crouchHeight) * .7f;
     }
-
-    public void SetPlayerInput(bool active)
-    {
-        enabled = active;
-        SetCursorLocked(active);
-    }
-
-    public void SetRemoteCooldown(float remaining) => dashCooldownRemaining = remaining;
 
     private void OnDisable()
     {
@@ -77,6 +81,7 @@ public class PCPlayerController : MonoBehaviour
 
     private void Update()
     {
+        if (!roundControlEnabled) return;
         float deltaTime = Time.deltaTime;
         Vector2 moveInput = ReadMoveInput();
         bool jumpPressed = ReadJumpPressed();
@@ -104,13 +109,17 @@ public class PCPlayerController : MonoBehaviour
                 : transform.forward;
             dashTimeRemaining = Mathf.Max(0.01f, dashDuration);
             dashCooldownRemaining = Mathf.Max(0f, dashCooldown);
+            audioEffects?.PlayDash(transform.position);
         }
 
         if (characterController.isGrounded && verticalSpeed < 0f)
             verticalSpeed = -2f;
 
         if (jumpPressed && characterController.isGrounded)
+        {
             verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * gravity);
+            audioEffects?.PlayJump(transform.position);
+        }
 
         verticalSpeed += gravity * deltaTime;
 
@@ -123,7 +132,7 @@ public class PCPlayerController : MonoBehaviour
         else
         {
             Vector3 desiredDirection = transform.right * moveInput.x + transform.forward * moveInput.y;
-            float currentMoveSpeed = crouchHeld ? crouchMoveSpeed : moveSpeed;
+            float currentMoveSpeed = (crouchHeld ? crouchMoveSpeed : moveSpeed) + moveBonus;
             horizontalVelocity = desiredDirection.sqrMagnitude > 1f
                 ? desiredDirection.normalized * currentMoveSpeed
                 : desiredDirection * currentMoveSpeed;
@@ -133,6 +142,20 @@ public class PCPlayerController : MonoBehaviour
         CollisionFlags collisionFlags = characterController.Move(velocity * deltaTime);
         if ((collisionFlags & CollisionFlags.Above) != 0 && verticalSpeed > 0f)
             verticalSpeed = 0f;
+    }
+
+    public void SetRoundControlEnabled(bool enabled) => roundControlEnabled = enabled;
+    public void SetSelectionCursorFree() => SetCursorLocked(false);
+    public void SetItemDashStats(float cooldown, float durationBonus) { if (cooldown > 0f) dashCooldown = Mathf.Min(dashCooldown, cooldown); dashDuration += durationBonus; }
+    public void SetCrouchSpeedBonus(float amount) => crouchMoveSpeed += amount;
+    public void SetMoveBonus(float amount) => moveBonus += amount;
+
+    public void ResetForRound(Vector3 position)
+    {
+        characterController.enabled = false;
+        transform.SetPositionAndRotation(position, Quaternion.LookRotation(Vector3.right));
+        characterController.enabled = true;
+        verticalSpeed = 0f; dashTimeRemaining = 0f; dashCooldownRemaining = 0f;
     }
 
     private void UpdateCrouch(float deltaTime)
@@ -146,10 +169,10 @@ public class PCPlayerController : MonoBehaviour
         center.y = Mathf.Lerp(center.y, targetCenterY, blend);
         characterController.center = center;
 
-        if (playerCamera != null)
+        if (playerCamera != null && playerCamera.parent == transform)
         {
             Vector3 cameraPosition = playerCamera.localPosition;
-            float targetCameraY = crouchHeld ? crouchCameraHeight : standingCameraHeight;
+            float targetCameraY = crouchHeld ? standingCenter.y - standingHeight * .5f + crouchCameraHeight : standingCameraHeight;
             cameraPosition.y = Mathf.Lerp(cameraPosition.y, targetCameraY, blend);
             playerCamera.localPosition = cameraPosition;
         }
@@ -159,7 +182,7 @@ public class PCPlayerController : MonoBehaviour
     {
         transform.Rotate(Vector3.up, mouseDelta.x * mouseSensitivity, Space.World);
 
-        if (playerCamera == null)
+        if (playerCamera == null || playerCamera.parent != transform)
             return;
 
         cameraPitch = Mathf.Clamp(cameraPitch - mouseDelta.y * mouseSensitivity, -lookLimit, lookLimit);
