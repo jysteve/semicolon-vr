@@ -8,7 +8,7 @@ using Semicolon.Games.BattleArena;
 public class PCPlayerController : MonoBehaviour
 {
     [Header("Movement")]
-    [SerializeField] private float moveSpeed = 6f;
+    [SerializeField] private float moveSpeed = 2f;
     [SerializeField] private float crouchMoveSpeed = 3f;
     [SerializeField] private float crouchHeight = 1.2f;
     [SerializeField] private float crouchCameraHeight = 1.05f;

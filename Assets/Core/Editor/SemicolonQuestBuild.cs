@@ -29,6 +29,26 @@ namespace Semicolon.Core.Editor
             Debug.Log("Quest panel material ready: " + path);
         }
 
+        [MenuItem("Semicolon/Battle Arena/Build Quest APK")]
+        public static void BuildBattleArena()
+        {
+            var scenes = new[] { "Assets/Core/Networking/Bootstrap.unity", "Assets/Game/Scenes/BattleArena.unity" };
+            foreach (var scene in scenes)
+                if (!File.Exists(scene)) throw new Exception("Missing battle scene: " + scene);
+            string output = Path.GetFullPath("Builds/BattleArenaQuest.apk");
+            Directory.CreateDirectory(Path.GetDirectoryName(output));
+            var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions
+            {
+                scenes = scenes,
+                locationPathName = output,
+                target = BuildTarget.Android,
+                options = BuildOptions.Development
+            });
+            if (report.summary.result != BuildResult.Succeeded)
+                throw new Exception("Battle Arena Quest build failed: " + report.summary.result);
+            Debug.Log("Battle Arena APK ready. Install this APK on Quest: " + output);
+            if (!Application.isBatchMode) EditorUtility.RevealInFinder(output);
+        }
         public static void Build()
         {
             string output = Path.GetFullPath("Builds/QuestTest.apk");

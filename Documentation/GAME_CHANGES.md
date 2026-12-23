@@ -58,3 +58,15 @@
 - `Assembly-CSharp.csproj` 컴파일 오류 0개, 경고 7개. 별도 복사본에서 Unity 6000.7.0f1 편집기와 Direct3D 11로 아래 장면을 렌더링해 확인했다. 촬영용으로 카메라, 캐릭터 위치, 체력과 결과 상태를 설정했으며 실제 매치 플레이 기록은 아니다.
 
 [경기장](ApexCourt.png) · [캐릭터](ApexRivals.png) · [HUD](ApexView.png) · [라운드 종료](ApexResult.png) · [장비 선택](ApexGear.png)
+
+## Quest에서 이전 화면이 표시되는 문제 점검
+- 현재 작업 프로젝트와 별도 Git 저장소 `semicolon-vr`의 게임 파일 3개를 동기화했다. 차이는 PC 기본 속도와 투사체 속도였으며, 이것을 이전 맵 표시의 원인으로 단정하지 않는다.
+- Core 변경(조장 공유 대상): SemicolonQuestBuild에 `Semicolon > Battle Arena > Build Quest APK` 메뉴 추가. Bootstrap과 BattleArena를 명시적으로 포함해 Builds/BattleArenaQuest.apk를 생성한다. 기존 TestRoom 생성 메뉴는 실행하지 않았다.
+- PC는 Bootstrap에서 Start PC Host, Quest는 PC의 LAN IP로 접속, 2인 연결 후 PC에서 Load Battle Arena를 선택한다.
+- Git 브랜치를 바꾸거나 PC 파일을 수정해도 설치된 Quest APK는 갱신되지 않는다. 위 APK를 다시 설치해야 한다.
+- 점검 당시 ADB 연결 기기 없음. 새 APK 빌드, 설치, 실제 Quest 씬 전환은 미검증이다. 패키지/Editor 버전 변경 없음.
+
+## 최신 Quest APK 빌드 결과 (2026-12-23)
+- 현재 작업본을 영문 임시 경로에서 Unity 6000.7.0f1 Android ARM64/IL2CPP로 빌드 성공. Bootstrap과 BattleArena 포함.
+- 산출물: Builds/BattleArenaQuest.apk (빌드 결과물은 커밋하지 않음).
+- 설치 시 ADB가 unauthorized를 반환해 기기 내 USB 디버깅 재허용 필요. 설치 및 실제 Quest 실행/대전은 미확인.

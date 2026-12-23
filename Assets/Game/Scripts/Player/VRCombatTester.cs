@@ -7,7 +7,7 @@ using Unity.Netcode;
 public sealed class VRCombatTester : MonoBehaviour
 {
     [SerializeField] private Transform target;
-    [SerializeField] private float projectileSpeed = 12f;
+    [SerializeField] private float projectileSpeed = 12.6f;
     [SerializeField] private float damage = 25f;
     [SerializeField] private float missedShotDamage = 10f;
     [SerializeField] private float fireCooldown = 0.4f;

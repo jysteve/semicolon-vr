@@ -18568,7 +18568,7 @@ MonoBehaviour:
   m_Name: 
   m_EditorClassIdentifier: Assembly-CSharp::VRCombatTester
   target: {fileID: 0}
-  projectileSpeed: 12
+  projectileSpeed: 12.6
   damage: 25
   missedShotDamage: 10
   fireCooldown: 0.4
