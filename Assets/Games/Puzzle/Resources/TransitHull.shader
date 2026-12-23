@@ -10,24 +10,29 @@ Shader "Puzzle/TransitHull"
    HLSLPROGRAM
    #pragma vertex vert
    #pragma fragment frag
+   #pragma multi_compile_instancing
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    float _Power;
    float4 _Leak;
    float _Travel;
    float4 _GearTint;
-   struct V { float4 pos : SV_POSITION; float3 world : TEXCOORD0; float3 normal : TEXCOORD1; float4 paint : COLOR; };
-   V vert(float3 pos:POSITION, float3 normal:NORMAL,float4 paint:COLOR)
+   struct A { float3 pos:POSITION; float3 normal:NORMAL; float4 paint:COLOR; UNITY_VERTEX_INPUT_INSTANCE_ID };
+   struct V { float4 pos : SV_POSITION; float3 world : TEXCOORD0; float3 normal : TEXCOORD1; float4 paint : COLOR; UNITY_VERTEX_OUTPUT_STEREO };
+   V vert(A a)
    {
     V o;
-    if(pos.x < -10) pos.z-=_Travel;
-    o.world=TransformObjectToWorld(pos);
+    UNITY_SETUP_INSTANCE_ID(a);
+    UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+    if(a.pos.x < -10) a.pos.z-=_Travel;
+    o.world=TransformObjectToWorld(a.pos);
     o.pos=TransformWorldToHClip(o.world);
-    o.normal=TransformObjectToWorldNormal(normal);
-    o.paint=_GearTint.w>0 ? float4(_GearTint.xyz*.52,0) : paint;
+    o.normal=TransformObjectToWorldNormal(a.normal);
+    o.paint=_GearTint.w>0 ? float4(_GearTint.xyz*.52,0) : a.paint;
     return o;
    }
    half4 frag(V i):SV_Target
    {
+    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(i);
     float3 p=i.world, n=normalize(i.normal);
     float3 eye=_WorldSpaceCameraPos-p;
     float d=length(eye);

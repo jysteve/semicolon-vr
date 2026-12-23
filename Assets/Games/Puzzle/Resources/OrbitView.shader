@@ -10,14 +10,18 @@ Shader "Puzzle/OrbitView"
    HLSLPROGRAM
    #pragma vertex vert
    #pragma fragment frag
+   #pragma multi_compile_instancing
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
-   float _Ending, _Travel, _Warp;
+   float _Ending, _Travel, _Warp, _Stress;
    float _Approach;
-   struct V {float4 pos:SV_POSITION; float3 world:TEXCOORD0;};
-   V vert(float3 p:POSITION)
+   struct A {float3 pos:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID};
+   struct V {float4 pos:SV_POSITION; float3 world:TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO};
+   V vert(A a)
    {
     V o;
-    o.world=TransformObjectToWorld(p);
+    UNITY_SETUP_INSTANCE_ID(a);
+    UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+    o.world=TransformObjectToWorld(a.pos);
     o.pos=TransformWorldToHClip(o.world);
     return o;
    }
@@ -65,6 +69,7 @@ Shader "Puzzle/OrbitView"
    }
    half4 frag(V v):SV_Target
    {
+    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(v);
     float3 r=normalize(v.world-_WorldSpaceCameraPos);
     float3 sky=float3(.003,.006,.014);
     float gas=fbm(r*5+9);
@@ -79,11 +84,11 @@ Shader "Puzzle/OrbitView"
     sky*=1-.54*exp(-100*filament);
     sky+=stars(r*220,.88,.021)*veil*float3(.66,.82,1);
     sky+=galaxy(r);
-    sky+=stars(r*139,.961,.009)*float3(.7,.82,1)+stars(r*327,.948,.025)*(.15+band*.5);
+    sky+=stars(r*139,lerp(.89,.961,saturate(_Warp)),.009)*float3(.7,.82,1)+stars(r*327,lerp(.85,.948,saturate(_Warp)),.025)*(.15+band*.5);
     float lane=dot(r,normalize(float3(.43,-1,.03)))+.055*(dust-.5);
     float glow=exp(-abs(lane)*13)*(1-.8*exp(-abs(lane+.012)*95));
     sky+=glow*(float3(.34,.28,.24)*dust*dust+stars(r*440,.78,.046)*float3(.48,.52,.83));
-    sky+=stars(r*63,.975,.006)*lerp(float3(.4,.65,1),float3(1,.65,.29),gas);
+    sky+=stars(r*63,lerp(.955,.975,saturate(_Warp)),.006)*lerp(float3(.4,.65,1),float3(1,.65,.29),gas);
     sky+=galaxy(normalize(float3(-r.z,r.y+.08,-r.x)))*float3(.39,.65,1);
     if(_Warp>0)
     {
@@ -95,7 +100,27 @@ Shader "Puzzle/OrbitView"
       float head=frac(h+_Time.y*(1.5+h));
       float streak=smoothstep(0,.025,head-radial)*(1-smoothstep(.025,.12+.34*h,head-radial));
       streak*=exp(-90*pow(abs(frac(spoke)-.5),2))*smoothstep(.055,.29,radial);
-      sky+=_Warp*(float3(.025,.095,.24)+streak*lerp(float3(.1,.4,1),float3(.8,1,1),h)*3);
+      sky*=lerp(1.0,.28,saturate(_Warp));
+      sky+=_Warp*(float3(.003,.009,.024)+streak*lerp(float3(.06,.23,.52),float3(.44,.65,.8),h));
+    }
+    if(_Ending>1.5)
+    {
+      // In pursuit view the engine nozzles face the camera; the nose points down -Z.
+      float progress=saturate(_Approach);
+      float miss=saturate(-_Approach);
+      float3 axis=normalize(float3(-.22-.84*miss,.072-.15*progress,-1));
+      float radius=.053+.58*pow(progress,3);
+      float3 offset=r-axis;
+      float dist=length(offset);
+      sky+=float3(.14,.23,.39)*exp(-120*abs(dist-radius));
+      if(dist<radius)
+      {
+        float3 n=normalize(offset-axis*sqrt(max(0,radius*radius-dist*dist)));
+        float key=saturate(dot(n,normalize(float3(.86,.34,.46))));
+        float mineral=.28+.55*fbm(n*7)+.16*noise(n*135);
+        sky=float3(.87,.91,1)*mineral*(.024+key);
+      }
+      return half4(sky,1);
     }
     if(_Ending>.5)
     {
@@ -112,6 +137,13 @@ Shader "Puzzle/OrbitView"
         shade+=(.12+local.x*.38)*exp(-abs(crater-1)*10)-(.11+local.x*.4)*(1-smoothstep(.5,1,crater));
         shade*=.65+.32*noise(ground*3.7);
         float2 offset=ground.xz-float2(500,0);
+        float2 baseDelta=offset-float2(4,18);
+        float2 baseUV=float2(dot(baseDelta,float2(.951,-.309)),dot(baseDelta,float2(.309,.951)));
+        float2 edge=abs(baseUV-float2(1.15,1.04))-float2(12.7,5.35);
+        float2 lockEdge=abs(baseUV-float2(5.38,-4.6))-float2(4.46,2.6);
+        float2 arrayEdge=abs(float2(abs(baseUV.x)-16,baseUV.y-1.4))-float2(3.7,1.9);
+        float shadow=min(max(edge.x,edge.y),min(max(lockEdge.x,lockEdge.y),max(arrayEdge.x,arrayEdge.y)));
+        shade*=.32+.68*smoothstep(-.22,.84,shadow);
         float height=7*(1-_Approach)*(1-_Approach);
         float2 q=offset-float2(.52,.4)*(height+1.45);
         float body=length(q/float2(1.65,3.6));
@@ -119,7 +151,14 @@ Shader "Puzzle/OrbitView"
         shade*=.98-.73*(1-smoothstep(.64,1.08+.13*height,min(body,wings)));
         float dust=smoothstep(.37,.7,_Approach)*(1-smoothstep(.82,1,_Approach));
         shade+=dust*.4*noise(float3(normalize(offset+.001)*18,length(offset)*2-_Time.y*7))*exp(-.14*length(offset));
-        return half4(float3(.86,.88,1)*shade,1);
+        // Ground-space lights remain fixed to the regolith as the camera descends.
+        float row=clamp(floor((8.4-offset.y)/1.65+.5),0,7);
+        float2 beacon=float2(abs(offset.x)-(3.25+.28*row),offset.y-(8.4-row*1.65));
+        float power=smoothstep(.025+.082*row,.105+.082*row,_Approach);
+        float core=1-smoothstep(.075,.155,length(beacon));
+        float halo=.37*exp(-dot(beacon,beacon)*6);
+        float3 lamp=lerp(float3(.16,.87,1),float3(1,.54,.13),step(6.5,row));
+        return half4(float3(.86,.88,1)*shade+lamp*(core+halo)*power,1);
       }
       return half4(sky,1);
     }
@@ -175,6 +214,43 @@ Shader "Puzzle/OrbitView"
       sky=ground*(.04+light)+float3(.012,.084,.39)*rim+float3(.21,.62,1)*pow(rim,3);
       sky+=float3(1,.45,.09)*shore*step(.86,noise(n*430))*saturate(-daylight*3)*(1-cover);
      }
+    }
+    // Side pane at hull-local x = 2.53, with the same pitch as the window frames.
+    if(_Stress>0 && abs(r.x)>.08)
+    {
+      float pane=(sign(r.x)*3.1625-_WorldSpaceCameraPos.x)/r.x;
+      float3 hit=_WorldSpaceCameraPos+r*pane;
+      float2 glass=float2(frac(hit.z*.5)*2-1,hit.y-.65);
+      if(hit.z>0 && hit.z<48 && abs(glass.y)<.46 && abs(glass.x)<.91)
+      {
+        float seed=hash(float3(floor(hit.z*.5),sign(r.x),9));
+        float grain=noise(hit*29);
+        float border=min(.91-abs(glass.x),.46-abs(glass.y));
+        float frost=1-smoothstep(.01,.05+.21*_Stress,border+.09*(grain-.5));
+        sky=lerp(sky,float3(.51,.71,.84),frost*_Stress*(.22+.48*grain));
+        float2 p=glass-float2(seed>.5 ? .82 : -.82,.31-seed*.54);
+        float radius=length(p);
+        float ray=abs(sin(atan2(p.y,p.x)+seed*19+.09*sin(radius*64)));
+        float fissure=min(ray,abs(sin(atan2(p.y,p.x)*3+seed*19+.17*sin(radius*53))));
+        sky+=float3(.48,.78,.92)*(1-smoothstep(.001,.008,fissure*radius))*
+             (1-smoothstep(.06,.17+.29*_Stress,radius))*(.26+.34*_Stress);
+      }
+      float3 debris=origin+r*((sign(r.x)*15-origin.x)/r.x);
+      float2 rockUV=debris.yz/7+float2(.5,0);
+      float2 cellID=floor(rockUV);
+      float rock=hash(float3(cellID,sign(r.x)));
+      float2 q=frac(rockUV)-.5;
+      q.y+=.24*(rock-.5);
+      q.x*=1.45;
+      if(rock>.48 && dot(q,q)<.025)
+      {
+        float relief=noise(float3(q*25,rock*17));
+        float radius=.055+.07*rock+.036*(relief-.5);
+        float limb=length(q)/radius;
+        float light=saturate(.25+dot(q,float2(.8,-.45))/radius);
+        float3 stone=float3(.39,.36,.34)*(.12+light)*(.35+relief);
+        sky=lerp(sky,stone,1-smoothstep(.96,1,limb));
+      }
     }
     return half4(sky,1);
    }

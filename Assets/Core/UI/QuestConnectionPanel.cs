@@ -23,8 +23,10 @@ namespace Semicolon.Core
         private bool gameMenuOpen;
         public static QuestConnectionPanel Instance { get; private set; }
         public Camera ViewCamera => questCamera;
+        public XRInputSubsystem TrackingInputSubsystem => inputSubsystem;
         public bool IsGameMenuOpen => gameMenuOpen;
         public bool IsHeadTracked => headTrackedLastFrame || (Application.isEditor && previewInEditor);
+        public int TrackingRevision { get; private set; }
         private readonly List<XRInputSubsystem> inputSubsystems = new();
         private readonly List<XRDisplaySubsystem> displaySubsystems = new();
         private readonly List<UnityEngine.XR.InputDevice> leftControllers = new();
@@ -35,11 +37,14 @@ namespace Semicolon.Core
         private bool previousMenuPressed;
         private float previewYaw, previewPitch;
         private Material panelMaterial;
+        private Material handMaterial;
+        private QuestHandVisual leftHandVisual, rightHandVisual;
         private const int BackgroundQueue = 4100;
         private const int ButtonQueue = 4110;
         private const int TextQueue = 4120;
         private const int PointerQueue = 4130;
         public string GameMessage { get; set; }
+        public float HandVisualScale { get; set; } = 1f;
         private Pointer leftPointer, rightPointer, leftHandPointer, rightHandPointer;
 
         private sealed class Pointer
@@ -76,8 +81,14 @@ namespace Semicolon.Core
             BuildMapPanels();
             leftPointer = CreatePointer(XRNode.LeftHand, "Left");
             rightPointer = CreatePointer(XRNode.RightHand, "Right");
-            leftHandPointer = CreatePointer(XRNode.LeftHand, "Left Hand");
-            rightHandPointer = CreatePointer(XRNode.RightHand, "Right Hand");
+            leftHandPointer = CreatePointer(XRNode.LeftHand, "Left Hand", false);
+            rightHandPointer = CreatePointer(XRNode.RightHand, "Right Hand", false);
+            var handShader = Resources.Load<Shader>("QuestHandSurface");
+            handMaterial = handShader != null ? new Material(handShader) : new Material(baseMaterial);
+            handMaterial.SetColor("_BaseColor", new Color(.85f, .94f, 1f, .88f));
+            handMaterial.renderQueue = PointerQueue - 5;
+            leftHandVisual = new QuestHandVisual("Left tracked hand", rig.transform, handMaterial, false);
+            rightHandVisual = new QuestHandVisual("Right tracked hand", rig.transform, handMaterial, false);
             SceneManager.sceneLoaded += OnSceneLoaded;
             Application.onBeforeRender += UpdateHeadPoseBeforeRender;
             QuestHandInput.Refresh();
@@ -225,7 +236,7 @@ namespace Semicolon.Core
             obj.GetComponent<Renderer>().sharedMaterial = material;
         }
 
-        private Pointer CreatePointer(XRNode node, string side)
+        private Pointer CreatePointer(XRNode node, string side, bool controller = true)
         {
             var pointer = new Pointer { node = node };
             var rayObject = new GameObject(side + " Controller Ray");
@@ -239,13 +250,17 @@ namespace Semicolon.Core
             pointer.line.sharedMaterial.SetColor("_BaseColor", new Color(.2f, .9f, 1f));
             pointer.line.sharedMaterial.renderQueue = PointerQueue;
             pointer.line.enabled = false;
-            pointer.hand = GameObject.CreatePrimitive(PrimitiveType.Sphere);
-            pointer.hand.name = side + " Controller";
-            pointer.hand.transform.SetParent(transform, false);
-            pointer.hand.transform.localScale = Vector3.one * .055f;
-            Destroy(pointer.hand.GetComponent<Collider>());
-            SetColor(pointer.hand, new Color(.2f, .9f, 1f), PointerQueue);
-            pointer.hand.SetActive(false);
+            if (controller)
+            {
+                pointer.hand = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+                pointer.hand.name = side + " Controller";
+                pointer.hand.transform.SetParent(transform, false);
+                pointer.hand.transform.localScale = Vector3.one * .055f;
+                pointer.hand.GetComponent<Collider>().enabled = false;
+                Destroy(pointer.hand.GetComponent<Collider>());
+                SetColor(pointer.hand, new Color(.2f, .9f, 1f), PointerQueue);
+                pointer.hand.SetActive(false);
+            }
             pointer.dot = GameObject.CreatePrimitive(PrimitiveType.Sphere);
             pointer.dot.name = side + " Aim Dot";
             pointer.dot.transform.SetParent(transform, false);
@@ -292,7 +307,7 @@ namespace Semicolon.Core
         private void HidePointer(Pointer pointer)
         {
             pointer.line.enabled = false;
-            pointer.hand.SetActive(false);
+            if (pointer.hand != null) pointer.hand.SetActive(false);
             pointer.dot.SetActive(false);
             pointer.wasPressed = false;
         }
@@ -300,16 +315,24 @@ namespace Semicolon.Core
         private void DrawPointer(Pointer pointer, Ray ray, bool pressed)
         {
             var origin = ray.origin;
+            float scale = questCamera.transform.parent.lossyScale.x;
             // A game collider can be in front of a head-locked menu.
             string target = FindKey(ray, out var hit);
-            bool hitSomething = target != null || Physics.Raycast(ray, out hit, 5f, ~0);
-            var end = hitSomething ? hit.point : ray.GetPoint(3f);
+            bool hitSomething = target != null || Physics.Raycast(ray, out hit, 5f * scale, ~0);
+            var end = hitSomething ? hit.point : ray.GetPoint(3f * scale);
+            pointer.line.startWidth = .008f * scale;
+            pointer.line.endWidth = .004f * scale;
             pointer.line.SetPosition(0, origin);
             pointer.line.SetPosition(1, end);
             pointer.line.enabled = true;
-            pointer.hand.transform.position = origin;
-            pointer.hand.SetActive(true);
+            if (pointer.hand != null)
+            {
+                pointer.hand.transform.position = origin;
+                pointer.hand.transform.localScale = Vector3.one * (.055f * scale);
+                pointer.hand.SetActive(true);
+            }
             pointer.dot.transform.position = end;
+            pointer.dot.transform.localScale = Vector3.one * (.022f * scale);
             pointer.dot.SetActive(hitSomething);
             if (target != null)
                 hit.collider.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(.35f, .55f, .8f));
@@ -321,7 +344,7 @@ namespace Semicolon.Core
         {
             hit = default;
             string target = null;
-            float nearest = 5f;
+            float nearest = 5f * questCamera.transform.parent.lossyScale.x;
             foreach (var key in keys)
             {
                 if (!key.collider.gameObject.activeInHierarchy ||
@@ -348,6 +371,9 @@ namespace Semicolon.Core
             if (puzzlePanel != null) Destroy(puzzlePanel);
             if (battlePanel != null) Destroy(battlePanel);
             if (panelMaterial != null) Destroy(panelMaterial);
+            leftHandVisual?.Destroy();
+            rightHandVisual?.Destroy();
+            if (handMaterial != null) Destroy(handMaterial);
         }
 
         private void OnApplicationPause(bool paused)
@@ -364,10 +390,16 @@ namespace Semicolon.Core
         {
             gameMenuOpen = false;
             GameMessage = null;
+            if (scene.name != "JumpMap") HandVisualScale = 1f;
             RefreshTracking();
         }
 
-        private void RefreshTracking() => QuestHandInput.Refresh();
+        private void RefreshTracking()
+        {
+            QuestHandInput.Refresh();
+            TrackingRevision++;
+            previousMenuPressed = true;
+        }
 
         private void OnTrackingOriginUpdated(XRInputSubsystem subsystem) => RefreshTracking();
 
@@ -434,16 +466,22 @@ namespace Semicolon.Core
         private void UpdateHeadPoseBeforeRender()
         {
             if (!(Application.isEditor && previewInEditor) && questCamera != null) ReadHeadPose();
+            leftHandVisual?.UpdateTracking(true, HandVisualScale);
+            rightHandVisual?.UpdateTracking(false, HandVisualScale);
         }
 
-        private bool LeftControllerMenuPressed()
+        private void LateUpdate()
+        {
+            leftHandVisual?.UpdateTracking(true, HandVisualScale);
+            rightHandVisual?.UpdateTracking(false, HandVisualScale);
+        }
+
+        private bool LeftMenuButtonPressed()
         {
             InputDevices.GetDevicesAtXRNode(XRNode.LeftHand, leftControllers);
             foreach (var controller in leftControllers)
             {
-                if (!controller.isValid ||
-                    (controller.characteristics & InputDeviceCharacteristics.HandTracking) != 0 ||
-                    (controller.characteristics & InputDeviceCharacteristics.Controller) == 0) continue;
+                if (!controller.isValid) continue;
                 if (controller.TryGetFeatureValue(CommonUsages.menuButton, out bool pressed) && pressed) return true;
             }
             foreach (var device in InputSystem.devices)
@@ -453,7 +491,7 @@ namespace Semicolon.Core
                 foreach (var usage in touch.usages)
                     if (usage == UnityEngine.InputSystem.CommonUsages.LeftHand && touch.menu.isPressed) return true;
             }
-            return false;
+            return QuestHandInput.LeftSystemMenuPressed();
         }
 
         private void Update()
@@ -469,7 +507,7 @@ namespace Semicolon.Core
             string scene = SceneManager.GetActiveScene().name;
             bool inLobby = scene == "Bootstrap";
             if (inLobby) gameMenuOpen = false;
-            bool menuPressed = LeftControllerMenuPressed();
+            bool menuPressed = LeftMenuButtonPressed();
             if (menuPressed && !previousMenuPressed && !inLobby && connected) gameMenuOpen = !gameMenuOpen;
             previousMenuPressed = menuPressed;
             panel.SetActive(!connected);
@@ -489,7 +527,7 @@ namespace Semicolon.Core
             }
             foreach (var key in keys)
                 key.collider.GetComponent<Renderer>().sharedMaterial.SetColor("_BaseColor", new Color(.18f, .3f, .48f));
-            if ((scene == "PuzzleStation" || scene == "BattleArena") && connected && !gameMenuOpen)
+            if ((scene == "JumpMap" || scene == "PuzzleStation" || scene == "BattleArena") && connected && !gameMenuOpen)
             {
                 HidePointer(leftPointer);
                 HidePointer(rightPointer);

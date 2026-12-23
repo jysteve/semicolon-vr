@@ -10,32 +10,57 @@ namespace Semicolon.Games.Puzzle
         Material sky;
         AudioSource rush;
         AudioClip sweep;
+        const float Launch=1.68f;
         void BuildRush()
         {
             rush=gameObject.AddComponent<AudioSource>();
             rush.playOnAwake=false;
             const int rate=24000;
-            var data=new float[rate*3];
+            var data=new float[rate*7];
             var noise=new System.Random(451);
-            float low=0,phase=0;
+            float low=0,air=0,phase=0;
             for(int i=0;i<data.Length;i++)
             {
                 float t=(float)i/rate;
-                low+=.24f*((float)noise.NextDouble()*2-1-low);
-                float u=Mathf.Repeat(t,.8f)/.8f;
-                phase+=(75+440*u*u)*Mathf.PI*2/rate;
-                float envelope=Mathf.Sin(u*Mathf.PI);
-                data[i]=(.52f*low+.065f*Mathf.Sin(phase))*envelope*envelope*Mathf.Clamp01((3-t)*2);
+                float n=(float)noise.NextDouble()*2-1;
+                float charge=Mathf.Clamp01((t-.16f)/(Launch-.16f));
+                float fire=Mathf.SmoothStep(0,1,(t-Launch)/.19f);
+                float tail=1-Mathf.SmoothStep(0,1,(t-6.12f)/.88f);
+                float latch=0;
+                if(t<.32f)
+                {
+                    float x=t<.086f?t:t-.086f;
+                    latch=(.34f*n+.19f*Mathf.Sin(2460*x)+.18f*Mathf.Sin(608*x))*
+                        Mathf.Exp(-48*x)*Mathf.Clamp01(x*1000);
+                }
+                low+=.044f*(n-low);
+                air+=(.13f+.34f*fire)*(n-air);
+                phase+=2*Mathf.PI*(81+582*charge*charge)/rate;
+                if(phase>2*Mathf.PI)phase-=2*Mathf.PI;
+                float coil=(Mathf.Sin(phase)+.36f*Mathf.Sin(phase*2))*
+                    (.062f+.11f*charge)*Mathf.Clamp01(charge*6)*(1-fire);
+                float elapsed=Mathf.Max(0,t-Launch);
+                float wind=.56f*air+.31f*low+.09f*Mathf.Sin(296*elapsed+12*(1-Mathf.Exp(-12*elapsed)));
+                data[i]=latch+coil+wind*fire*tail*(.69f+.31f*Mathf.Exp(-elapsed*1.6f));
             }
-            sweep=AudioClip.Create("Drive pulses",data.Length,1,rate,false);
+            sweep=AudioClip.Create("Drive ignition",data.Length,1,rate,false);
             sweep.SetData(data,0);
             rush.clip=sweep;
         }
         readonly System.Collections.Generic.Dictionary<string,Material> paints=new();
         PuzzleResult last;
         float start;
-        public const float Cut=5f;
+        public const float Cut=5f, Approach=Cut+7f, End=Approach+6.6f;
+        Transform dome;
+        readonly Transform[] exhaust=new Transform[2];
         public float Age=>Time.time-start;
+        public static Vector3 Turbulence(float t,float seed)
+        {
+            float Channel(float offset,float hz)=>
+                1.7f*(Mathf.PerlinNoise(seed+offset,t*hz)-.5f)+
+                .73f*(Mathf.PerlinNoise(seed+offset+.37f,t*hz*2.13f)-.5f);
+            return new Vector3(Channel(3.8f,9.4f),Channel(9.2f,13.7f)*.81f,Channel(23.1f,7.6f)*.6f);
+        }
         public Vector3 Impact {get;private set;}
 
         Transform Piece(Transform parent,PrimitiveType kind,Vector3 pos,Vector3 size,string hex,float tilt=0)
@@ -50,6 +75,68 @@ namespace Semicolon.Games.Puzzle
             return o.transform;
         }
 
+        Transform outpost;
+
+        void BuildOutpost()
+        {
+            outpost=new GameObject("Lunar relay station").transform;
+            outpost.SetParent(stage,false);
+            outpost.localPosition=new(4,0,18);
+            outpost.localScale=new(3.2f,2.15f,2.65f);
+            outpost.localRotation=Quaternion.Euler(0,18,0);
+            const PrimitiveType block=PrimitiveType.Cube, drum=PrimitiveType.Cylinder;
+            Piece(outpost,block,new(0,.18f,0),new(7.8f,.36f,3.7f),Iron);
+            Piece(outpost,block,new(0,1.04f,0),new(6,.98f,1.4f),White);
+            for(int i=0;i<2;i++)
+            {
+                float x=i==0?-1.62f:1.55f;
+                float radius=i==0?1.6f:1.14f;
+                Piece(outpost,drum,new(x,1.35f,0),new(radius*2,1,radius*2),White);
+                Piece(outpost,PrimitiveType.Sphere,new(x,2.31f,0),new(radius*2,1.62f,radius*2),White);
+                Piece(outpost,drum,new(x,1.84f,0),new(radius*2+.06f,.29f,radius*2+.06f),Black);
+                Piece(outpost,drum,new(x,1.38f,0),new(radius*2+.08f,.065f,radius*2+.08f),Gold);
+                for(int j=-2;j<=2;j++)
+                {
+                    float angle=j*.5f;
+                    Piece(outpost,block,new(x+radius*Mathf.Sin(angle),1.84f,-radius*Mathf.Cos(angle)),
+                        new(.32f,.21f,.13f),Glow).localRotation=Quaternion.Euler(0,-j*28.65f,0);
+                }
+            }
+            Piece(outpost,block,new(-1.62f,.84f,-1.6f),new(1.04f,1.1f,.51f),Iron);
+            Piece(outpost,block,new(-1.62f,.8f,-1.87f),new(.71f,.9f,.05f),Black);
+            Piece(outpost,block,new(-1.62f,1.32f,-1.87f),new(.82f,.08f,.06f),Glow);
+            Piece(outpost,drum,new(-1.62f,3.73f,0),new(.21f,.76f,.21f),Iron);
+            var dish=Piece(outpost,PrimitiveType.Sphere,new(-1.62f,4.54f,0),new(2.3f,.32f,2.3f),White);
+            dish.localRotation=Quaternion.Euler(-28,0,-38);
+            Vector3 axis=dish.localRotation*Vector3.up;
+            Piece(outpost,drum,dish.localPosition+axis*.48f,new(.07f,.48f,.07f),Iron).localRotation=dish.localRotation;
+            Piece(outpost,PrimitiveType.Sphere,dish.localPosition+axis,new(.22f,.22f,.22f),Gold);
+            Piece(outpost,drum,new(3.34f,2.12f,0),new(.12f,1.98f,.12f),Iron);
+            Piece(outpost,block,new(3.34f,4.1f,0),new(.19f,.25f,.19f),Glow);
+            // Cargo lock with segmented doors, overhead rail and inset guide lamps.
+            Piece(outpost,block,new(1.68f,.88f,-1.65f),new(2.74f,1.76f,1.78f),Iron);
+            Piece(outpost,block,new(1.68f,1.8f,-1.72f),new(2.94f,.16f,1.97f),White);
+            Piece(outpost,block,new(1.68f,.81f,-2.56f),new(2.37f,1.61f,.08f),Black);
+            for(int i=0;i<7;i++)
+                Piece(outpost,block,new(1.68f,.13f+i*.203f,-2.62f),new(2.15f,.17f,.05f),Iron);
+            for(int side=-1;side<=1;side+=2)
+            {
+                float jamb=1.68f+side*1.24f;
+                Piece(outpost,block,new(jamb,.85f,-2.54f),new(.18f,1.7f,.33f),White);
+                Piece(outpost,block,new(jamb,.94f,-2.72f),new(.07f,1.15f,.04f),Gold);
+                Piece(outpost,block,new(1.68f+side*.66f,1.58f,-2.64f),new(.91f,.06f,.08f),Glow);
+                for(int tier=0;tier<3;tier++)
+                    Piece(outpost,block,new(side*3.49f,.6f+tier*.41f,-.24f),new(.5f,.33f,1.84f),tier==1?Gold:White);
+                for(int j=0;j<3;j++)
+                {
+                    float px=side*(4.21f+j*.76f);
+                    Piece(outpost,block,new(px,.54f,.2f),new(.07f,1.08f,.12f),Iron);
+                    Piece(outpost,block,new(px,1.07f,.2f),new(.73f,.1f,1.46f),"25466B").localRotation=Quaternion.Euler(-26,0,0);
+                    Piece(outpost,block,new(px,.77f,-.45f),new(.73f,.055f,.045f),White);
+                }
+            }
+        }
+
         void Build()
         {
             stage=new GameObject("Approach").transform;
@@ -59,7 +146,7 @@ namespace Semicolon.Games.Puzzle
             shot=new GameObject("Mission camera").AddComponent<Camera>();
             shot.transform.SetParent(stage,false);
             shot.farClipPlane=110;
-            var dome=Piece(stage,PrimitiveType.Cube,Vector3.zero,Vector3.one*100,"000000");
+            dome=Piece(stage,PrimitiveType.Cube,Vector3.zero,Vector3.one*100,"000000");
             sky=new Material(Resources.Load<Shader>("OrbitView"));
             dome.GetComponent<Renderer>().sharedMaterial=sky;
             ship=new GameObject("Lander").transform;
@@ -155,6 +242,12 @@ namespace Semicolon.Games.Puzzle
             plume=Piece(ship,PrimitiveType.Sphere,new(0,-.25f,0),new(.65f,1.8f,.65f),Glow);
             paints["jet"]=new Material(Resources.Load<Shader>("DescentJet"));
             plume.GetComponent<Renderer>().sharedMaterial=paints["jet"];
+            for(int i=0;i<2;i++)
+            {
+                var jet=exhaust[i]=Piece(ship,PrimitiveType.Sphere,Vector3.zero,Vector3.one,Glow);
+                jet.localRotation=Quaternion.Euler(-90,0,0);
+                jet.GetComponent<Renderer>().sharedMaterial=paints["jet"];
+            }
 
         }
         public void Tick(PuzzleResult result,Camera view)
@@ -177,7 +270,7 @@ namespace Semicolon.Games.Puzzle
             {
                 float strength=won?.028f*Mathf.Exp(-Age*1.8f):
                     (.065f+.105f*Mathf.SmoothStep(0,1,Age/3f))*Mathf.Clamp01((Cut-Age)*1.5f);
-                Impact=new Vector3(Mathf.Sin(Age*29),.71f*Mathf.Cos(Age*24),.42f*Mathf.Sin(Age*18))*strength;
+                Impact=Turbulence(Age,Mathf.Repeat(start,173))*strength;
                 return;
             }
             if(!shot)Build();
@@ -185,37 +278,76 @@ namespace Semicolon.Games.Puzzle
             player=view;
             view.enabled=false;
             stage.gameObject.SetActive(true);
-            float t=Mathf.Clamp01((Age-Cut)/6.6f);
-            float boost=Mathf.SmoothStep(0,1,(Age-Cut)/.48f)*Mathf.SmoothStep(0,1,(Cut+2.7f-Age)/1.25f);
-            sky.SetFloat("_Warp",boost);
-            shot.fieldOfView=42+boost*19;
+            if(Age<Approach || !won)
+            {
+                if(outpost)outpost.gameObject.SetActive(false);
+                Fly(won,Age-Cut);
+                return;
+            }
+            float t=Mathf.Clamp01((Age-Approach)/(End-Approach));
+            if(!outpost)BuildOutpost();
+            outpost.gameObject.SetActive(true);
+            dome.localPosition=Vector3.zero;
+            foreach(var jet in exhaust)jet.gameObject.SetActive(false);
+            sky.SetFloat("_Warp",0);
+            shot.fieldOfView=42;
             sky.SetFloat("_Ending",1);
-            sky.SetFloat("_Approach",won?t:1-t);
-            gear.gameObject.SetActive(won);
+            sky.SetFloat("_Approach",t);
+            gear.gameObject.SetActive(true);
             float extension=Mathf.SmoothStep(0,1,Mathf.InverseLerp(.1f,.55f,t));
             gear.localPosition=Vector3.up*(1-extension)*.92f;
             gear.localScale=new Vector3(1,.15f+.85f*extension,1);
-            plume.gameObject.SetActive(won?t<.95f:t<.82f);
-            float burn=won?Mathf.Min(1,7*(1-t)*(1-t)+.25f):Mathf.Clamp01((.83f-t)*4);
-            plume.localScale=new Vector3(.63f*burn,(2.3f+.18f*Mathf.Sin(Time.time*55))*burn,.63f*burn);
+            plume.gameObject.SetActive(t<.95f);
+            float burn=Mathf.Min(1,7*(1-t)*(1-t)+.25f);
+            plume.localScale=new Vector3(.63f*burn,(2.3f+.10f*Mathf.Sin(Time.time*9))*burn,.63f*burn);
             plume.localPosition=new Vector3(0,.47f-plume.localScale.y*.5f,0);
-            if(won)
-            {
-                ship.localPosition=new(0,7*(1-t)*(1-t),0);
-                ship.localRotation=Quaternion.Euler(-7*(1-t),-24+24*t,3*Mathf.Sin(t*6)*(1-t));
-                shot.transform.localPosition=new(-7.6f+1.7f*t,3.2f+6*(1-t),-10.2f);
-                shot.transform.LookAt(ship.position+Vector3.up*1.28f);
-            }
-            else
-            {
-                float lift=Mathf.SmoothStep(0,1,t);
-                ship.localPosition=new(4*lift,1.8f+lift*5,12*lift);
-                ship.localRotation=Quaternion.Euler(9+17*lift,152+24*lift,12*Mathf.Sin(t*5)*(1-t));
-                shot.transform.localPosition=new(-5,3.1f,-10);
-                shot.transform.LookAt(ship.position+Vector3.up*.95f);
-            }
-            ship.localScale=Vector3.one;
+            ship.localPosition=new(0,7*(1-t)*(1-t),0);
+            ship.localRotation=Quaternion.Euler(-7*(1-t),-24+24*t,3*Mathf.Sin(t*6)*(1-t));
+            shot.transform.localPosition=new(-7.6f+1.7f*t,4.7f+5.6f*(1-t),-15.4f);
+            shot.transform.LookAt(ship.position+Vector3.up*(1.45f+1.15f*t));
         }
+
+        void Fly(bool won,float seconds)
+        {
+            gear.gameObject.SetActive(false);
+            plume.gameObject.SetActive(false);
+            float u=Mathf.Clamp01((seconds-Launch)/(Approach-Cut-Launch));
+            float ramp=Mathf.SmoothStep(0,1,(seconds-Launch)/.52f);
+            float charge=Mathf.SmoothStep(0,1,seconds/Launch);
+            float boost=ramp*(1-Mathf.SmoothStep(0,1,Mathf.InverseLerp(.84f,1,u)));
+            float loss=won?0:Mathf.SmoothStep(0,1,seconds/3);
+            float roll=Mathf.SmoothStep(0,1,Mathf.InverseLerp(1.2f,6.7f,seconds));
+            float drift=Mathf.Max(0,seconds-6.7f);
+            float tumble=loss*(1-Mathf.SmoothStep(0,1,drift/3));
+            Vector3 rough=Turbulence(seconds*.38f,37)*tumble;
+            float travel=650*(u-Mathf.Sin(u*2*Mathf.PI)*.11f);
+            Vector3 track=new Vector3(0,0,-travel);
+            Vector3 center=track+new Vector3(3.3f*roll,1.4f*roll,0)*loss+rough*.58f;
+            // Rotate about the fuselage, not the base of the landing struts.
+            Vector3 pivot=Vector3.up*1.41f;
+            ship.localRotation=won?Quaternion.identity:Quaternion.Euler(
+                27*rough.y+loss*19,42*rough.x-38*roll,
+                535*roll+rough.z*43+Mathf.Min(drift,12)*5);
+            ship.localPosition=center-ship.localRotation*pivot;
+            for(int i=0;i<2;i++)
+            {
+                float power=.12f*charge*(1-ramp)+boost*(won?1:Mathf.Lerp(.88f,.44f,roll));
+                var jet=exhaust[i];
+                jet.gameObject.SetActive(power>.01f);
+                float length=4.1f*power;
+                jet.localScale=new(.55f,length,.55f);
+                jet.localPosition=new(i==0?-1.62f:1.62f,1.42f,3.36f+length*.5f);
+            }
+            Vector3 back=new(4.7f*(1-.38f*charge-.62f*ramp)+1.35f,2.15f,12.4f+boost*2.6f+loss*Mathf.Min(drift,10));
+            shot.transform.localPosition=track+back;
+            shot.transform.LookAt(stage.TransformPoint(track+(center-track)*.57f+Vector3.up*.54f));
+            shot.fieldOfView=46+boost*17;
+            dome.localPosition=shot.transform.localPosition;
+            sky.SetFloat("_Ending",2);
+            sky.SetFloat("_Warp",boost);
+            sky.SetFloat("_Approach",won?u:-u);
+        }
+
         void OnDestroy()
         {
             if(driver)driver.enabled=true;

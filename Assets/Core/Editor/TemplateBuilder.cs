@@ -110,10 +110,14 @@ namespace Semicolon.Core.Editor
             {
                 var quest = openXR.GetFeature<MetaQuestFeature>();
                 var touch = openXR.GetFeature<OculusTouchControllerProfile>();
+                var touchPlus = openXR.GetFeature<MetaQuestTouchPlusControllerProfile>();
+                var touchPro = openXR.GetFeature<MetaQuestTouchProControllerProfile>();
                 var handTracking = openXR.GetFeature<HandTracking>();
                 var handAim = openXR.GetFeature<MetaHandTrackingAim>();
                 if (quest != null) quest.enabled = true;
                 if (touch != null) touch.enabled = true;
+                if (touchPlus != null) touchPlus.enabled = true;
+                if (touchPro != null) touchPro.enabled = true;
                 if (handTracking != null) handTracking.enabled = true;
                 else Debug.LogError("OpenXR Hand Tracking feature is unavailable.");
                 if (handAim != null) handAim.enabled = true;

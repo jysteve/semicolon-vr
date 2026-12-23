@@ -17,12 +17,15 @@ namespace Semicolon.Games.Puzzle
         Vector3[][] points, axes;
         int[][] faces;
         public const float Width = 1.25f;
-        public static float Bay(int i)=>4+8*i;
+        public const float DeckSurfaceY = -.92f;
+        public static float Bay(int i)=>4+12*i;
         public static int Side(int i)=>i%2==0?-1:1;
-        public static Vector3 Leak(int i)=>i==4?new(3.8f,.65f,36):new(Side(i)*1.75f,1.32f,Bay(i));
+        public static Vector3 Leak(int i)=>i==4?new(3.8f,.65f,Bay(4)):new(Side(i)*1.75f,1.32f,Bay(i));
 
+        float bridgeShift;
         void Part(Vector3 p,Vector3 size,string hex,float roll=0,float glow=0,int shape=0,float pitch=0,float yaw=0)
         {
+            p.z+=bridgeShift;
             if(!swatches.TryGetValue(hex,out var c))
             {
                 ColorUtility.TryParseHtmlString("#"+hex,out c);
@@ -56,7 +59,7 @@ namespace Semicolon.Games.Puzzle
         {
             var go=new GameObject(id);
             go.transform.SetParent(transform,false);
-            go.transform.localPosition=p;
+            go.transform.localPosition=p+Vector3.forward*bridgeShift;
             go.AddComponent<BoxCollider>().size=size;
         }
 
@@ -82,20 +85,22 @@ namespace Semicolon.Games.Puzzle
                 points[i]=mesh.vertices; axes[i]=mesh.normals; faces[i]=mesh.triangles;
                 Destroy(source);
             }
-            Barrier("Deck",new(0,-1.02f,15),new(5,.2f,36));
-            Barrier("Hull",new(0,3.6f,15),new(5,.2f,36));
+            Barrier("Deck",new(0,DeckSurfaceY-.1f,23),new(5,.2f,52));
+            Barrier("Hull",new(0,3.6f,23),new(5,.2f,52));
             foreach(int s in new[]{-1,1})
             {
-                Barrier("Hull",new(1.69f*s,1,15),new(.14f,5,34));
+                Barrier("Hull",new(1.69f*s,1,23),new(.14f,5,50));
                 if(s>0) continue;
                 Barrier("Hull",new(0,1,15+17.1f*s),new(5,5,.2f));
                 Hatch(15+17.4f*s,s);
             }
+            bridgeShift=BridgeDoor.Plane-32;
             Bridge();
+            bridgeShift=0;
             LifeSupport(false);
             Space();
-            Part(new(0,-.99f,15),new(5.4f,.12f,36),Void);
-            for(int k=-1;k<16;k++) Segment(k);
+            Part(new(0,-.99f,23),new(5.4f,.12f,52),Void);
+            for(int k=-1;k<24;k++) Segment(k);
             for(int k=0;k<4;k++) Equipment(k);
             hull=new Mesh {name="Kepler transit module",indexFormat=IndexFormat.UInt32};
             hull.SetVertices(vertices); hull.SetNormals(normals); hull.SetColors(colors); hull.SetTriangles(triangles,0);
@@ -168,6 +173,23 @@ namespace Semicolon.Games.Puzzle
             Part(new(x,-.48f,z),new(.715f,.21f,.32f),Pearl);
         }
 
+        readonly List<(TextMesh label,int index)> plates=new();
+        public void HideClues()
+        {
+            foreach(var plate in plates) plate.label.gameObject.SetActive(false);
+            Signal(-1,0);
+        }
+
+        public void RefreshCodes()
+        {
+            var manager=GetComponentInParent<PuzzleManager>();
+            foreach(var plate in plates)plate.label.text=manager.SectorCode(plate.index);
+        }
+
+        public static bool Inset(int i)=>i==0 || i==3;
+        public static Vector3 PanelPoint(int i)=>i==4?new(1.31f*Width,.47f,BridgeDoor.Plane+5.62f):
+            new(Side(i)*Width*(Inset(i)?1.49f:1.28f),.65f,Bay(i));
+
         void Code(int index,Vector3 position,int face)
         {
             var t=new GameObject("Section code").AddComponent<TextMesh>();
@@ -178,6 +200,7 @@ namespace Semicolon.Games.Puzzle
             t.fontSize=64;
             t.characterSize=.039f;
             t.color=PuzzleStyle.Cream;
+            plates.Add((t,index));
             t.text=GetComponentInParent<PuzzleManager>().SectorCode(index);
             t.GetComponent<MeshRenderer>().sharedMaterial=instrumentText;
         }
@@ -186,6 +209,26 @@ namespace Semicolon.Games.Puzzle
         {
             int s=Side(i);
             float z=Bay(i), x=s*1.94f;
+            if(Inset(i))
+            {
+                Part(new(s*1.72f,.45f,z),new(.25f,2.7f,2.35f),Iron);
+                Part(new(s*1.58f,.65f,z),new(.06f,1.58f,1.86f),Void);
+                foreach(int edge in new[]{-1,1})
+                {
+                    Part(new(s*1.54f,.65f+edge*.78f,z),new(.04f,.04f,1.86f),Silver);
+                    Code(i,new(s*1.51f,1.23f,z+edge*.55f),edge);
+                    plates[plates.Count-1].label.transform.localRotation=Quaternion.Euler(0,s*90,0);
+                }
+                for(int j=0;j<4;j++)
+                {
+                    float pin=z+(j-1.5f)*.37f;
+                    Part(new(s*1.54f,.56f,pin),new(.05f,.92f,.19f),Iron);
+                    Part(new(s*1.52f,.55f,pin),new(.03f,.65f,.045f),j%2==0?Amber:Silver);
+                    foreach(int end in new[]{-1,1})
+                        Part(new(s*1.52f,.55f+end*.35f,pin),new(.04f,.1f,.14f),Teal,0,.45f);
+                }
+                return;
+            }
             Part(new(x,.47f,z),new(.52f,2.73f,2.25f),Void);
             Part(new(s*1.65f,.47f,z),new(.10f,2.52f,2.06f),Silver);
             Part(new(s*1.58f,.64f,z),new(.07f,1.77f,1.87f),Iron);
@@ -227,7 +270,7 @@ namespace Semicolon.Games.Puzzle
         void Bridge()
         {
             // Flared command cabin. The centre aisle extends to the forward rail.
-            Barrier("Deck",new(0,-1.02f,37),new(9,.2f,10));
+            Barrier("Deck",new(0,DeckSurfaceY-.1f,37),new(9,.2f,10));
             Barrier("Hull",new(0,1,41.15f),new(9,6,.2f));
             Barrier("Hull",new(0,3.6f,37),new(9,.2f,10));
             Part(new(0,-1,37),new(9,.14f,10),Void);
@@ -312,7 +355,7 @@ namespace Semicolon.Games.Puzzle
             {
                 var t=new GameObject("MFD").AddComponent<TextMesh>();
                 t.transform.SetParent(transform,false);
-                t.transform.localPosition=Pos(u,v)+tilt*Vector3.back*.006f;
+                t.transform.localPosition=Pos(u,v)+Vector3.forward*bridgeShift+tilt*Vector3.back*.006f;
                 t.transform.localRotation=tilt;
                 if(!instrumentText)
                 {
@@ -417,11 +460,53 @@ namespace Semicolon.Games.Puzzle
             metal.SetFloat("_Travel",travel);
             orbit.SetFloat("_Travel",travel);
         }
+        Mesh glass;
+        GameObject fragments;
+        void BrokenGlass()
+        {
+            fragments=new GameObject("Window fragments");
+            fragments.transform.SetParent(transform,false);
+            var random=new System.Random(374);
+            float Sample()=> (float)random.NextDouble();
+            foreach(int k in new[]{0,3,5,7,10,13,16,19,23})
+            foreach(int side in new[]{-1,1})
+            for(int i=0;i<12;i++)
+            {
+                float r=.026f+.092f*Sample();
+                var center=new Vector3(side*(.55f+1.05f*Sample()),-.902f+Sample()*.007f,2*k+1+(Sample()-.5f)*1.68f);
+                var turn=Quaternion.Euler(0,Sample()*360,0);
+                var a=center+turn*new Vector3(-r,0,-.27f*r);
+                var b=center+turn*new Vector3(-.31f*r,r*.12f,.53f*r);
+                var c=center+turn*new Vector3(r,0,-.09f*r);
+                int start=vertices.Count;
+                Vector3 normal=Vector3.Cross(b-a,c-a).normalized;
+                Color tint=Color.Lerp(new Color(.065f,.14f,.18f,0),new Color(.39f,.54f,.61f,0),Sample());
+                vertices.Add(a);vertices.Add(b);vertices.Add(c);
+                for(int j=0;j<3;j++)
+                {
+                    triangles.Add(start+j);
+                    normals.Add(normal);
+                    colors.Add(j==1?new Color(.84f,.95f,1,0):tint);
+                }
+            }
+            glass=new Mesh{name="Deck glass"};
+            glass.SetVertices(vertices);glass.SetNormals(normals);glass.SetColors(colors);glass.SetTriangles(triangles,0);
+            vertices.Clear();normals.Clear();colors.Clear();triangles.Clear();
+            fragments.AddComponent<MeshFilter>().sharedMesh=glass;
+            fragments.AddComponent<MeshRenderer>().sharedMaterial=metal;
+        }
+
+        public void WindowDamage(float stress)
+        {
+            orbit.SetFloat("_Stress",stress);
+            if(stress>0 && !fragments)BrokenGlass();
+            if(fragments && fragments.activeSelf!=(stress>0))fragments.SetActive(stress>0);
+        }
         public void Power(float value)=>metal.SetFloat("_Power",value);
         public void Signal(int sector,float pulse)
         {
             metal.SetVector("_Leak",sector<0?Vector4.zero:new Vector4(Side(sector)*1.45f*Width,Bay(sector),pulse,0));
         }
-        void OnDestroy(){if(hull) Destroy(hull); if(metal) Destroy(metal); if(orbit) Destroy(orbit); if(instrumentText) Destroy(instrumentText);}
+        void OnDestroy(){if(glass)Destroy(glass); if(hull) Destroy(hull); if(metal) Destroy(metal); if(orbit) Destroy(orbit); if(instrumentText) Destroy(instrumentText);}
     }
 }

@@ -142,7 +142,7 @@ Inspector의 `Transform`에서 Position은 위치, Rotation은 회전, Scale은 
 
 ## 8. 맵을 다 만든 뒤 협동 구간 연결하기
 
-먼저 탑의 전체 길을 만든 뒤 이 단계로 넘어간다. 구간은 PC가 VR의 도움을 받아 넘어가는 하나의 도전 장소를 뜻한다. 예를 들어 1층은 손 발판, 2층은 끌어오는 다리, 3층은 또 다른 손 발판처럼 구성할 수 있다.
+먼저 탑의 전체 길을 만든 뒤 이 단계로 넘어간다. 구간은 PC가 VR의 도움을 받아 넘어가는 하나의 도전 장소를 뜻한다. VR의 손바닥과 손가락에 충돌 판정이 있어서 두 손을 연결하는 등 여러 방식으로 스스로 길을 만들어야 하는 장소를 설계할 수 있다.
 
 1. Hierarchy에서 `Course` 아래에 `Create Empty`로 `Section 01`을 만든다. Transform의 Scale은 `(1, 1, 1)`로 둔다.
 2. 이 부모 아래에 `Entry Trigger`라는 빈 오브젝트를 만들고 PC가 협동 구간에 들어가는 발판 가까이에 배치한다.
@@ -150,12 +150,14 @@ Inspector의 `Transform`에서 Position은 위치, Rotation은 회전, Scale은 
 4. Box Collider의 `Is Trigger`를 켜고 `Size`를 입구 폭과 높이에 맞춰 설정한다. 예를 들어 `(3, 2, 1)`이다. PC가 이 범위를 통과할 때 구간 이동이 요청된다.
 5. `JumpMapSection`의 `Section Index`에 `0`을 입력한다. 다음 구간에는 `1`, 그다음에는 `2`처럼 서로 다른 번호를 지정한다.
 6. Hierarchy의 `JumpMapState`를 드래그해 Inspector의 `Map` 칸에 놓는다.
-7. `Section 01` 아래에 `VR Station`이라는 빈 오브젝트를 만든다. VR 사용자가 돕기 좋은 위치에 놓고 파란 Z 화살표가 도움을 줄 발판 방향을 향하도록 Rotation Y를 조정한다. 실제 Quest의 머리 높이는 이 위치에 더해진다.
+7. `Section 01` 아래에 `VR Station`이라는 빈 오브젝트를 만든다. 공백의 옆쪽 약 1.7~3m, 발판 표면보다 약 1.6~2.2m 위에 놓은 뒤 파란 Z 화살표가 공백을 수평으로 바라보도록 Rotation Y를 조정한다. VR 사용자가 제자리에서 팔을 뻗어 도움을 줄 수 있는 위치다.
 8. `VR Station`을 드래그해 `Entry Trigger`의 `Vr Station` 칸에 놓는다.
 9. `Section 01` 아래에 `Hand Target`이라는 빈 오브젝트를 만들고, 손 발판이 나타날 공간 가운데에 놓는다. 손 발판 윗면은 이 오브젝트의 Y보다 약 0.125m 높다. 파란 Z 방향은 PC의 진행 방향으로 맞춘다.
-10. `Hand Target`을 드래그해 `Hand Target` 칸에 놓는다. `Hand Area Half Size`는 손 발판을 놓을 좌우·앞뒤 범위이며, `Hand Motion Scale`은 손 움직임의 확대 배율이다. 기본값 `(1.2, 2.2)`와 `2`에서 시작한다.
+10. `Hand Target`을 드래그해 `Hand Target` 칸에 놓는다. `Hand Area Half Size`는 손을 놓을 좌우·앞뒤 범위이며, `Hand Motion Scale`은 손 움직임의 확대 정도를 조절한다. 기본값 `2`에서 실제 손과 추적 공간을 4.5배 크기로 표시한다. 필요한 길의 크기에 맞춰 범위를 조정한다.
 
 PC가 입구 트리거를 지나면 Quest 화면이 잠깐 어두워지고 해당 VR Station으로 이동한다. PC가 손 발판 위에 서 있는 동안에는 전환을 미루므로 구간 입구 주변에 손에서 내려올 안전한 바닥을 확보한다.
+
+구간을 직접 지정하지 않은 현재 맵은 시작 섬과 반대쪽 섬, `Tower Foundation/Course`의 발판을 기준으로 자동으로 협동 시점을 정한다. PC가 같은 발판 안에서 이동할 때는 시점을 유지하고, 다음 발판에 착지하면 다음 공백의 옆으로 이동한다.
 
 ## 9. 저장과 테스트
 

@@ -14,6 +14,13 @@ namespace Semicolon.Core
         [SerializeField] private Camera playerCamera;
         private CharacterController motor;
         private float verticalSpeed, pitch;
+        private float lastGroundedTime = float.NegativeInfinity;
+        private float jumpRequestedTime = float.NegativeInfinity;
+        private Vector3 platformMotion;
+        private float? movementSpeedOverride;
+        public float WalkSpeed => speed;
+        public void SetMovementSpeedOverride(float? value) => movementSpeedOverride = value;
+        public bool IsGrounded => motor != null && motor.enabled && motor.isGrounded;
         private readonly NetworkVariable<Vector3> sharedPosition = new(writePerm: NetworkVariableWritePermission.Owner);
         private readonly NetworkVariable<Quaternion> sharedRotation = new(writePerm: NetworkVariableWritePermission.Owner);
         private float lastSceneRequestTime;
@@ -66,19 +73,22 @@ namespace Semicolon.Core
                 return;
             }
             bool inBattle = sceneName == "BattleArena";
+            movementSpeedOverride = null;
             if (playerCamera != null) playerCamera.gameObject.SetActive(!inBattle);
             if (inBattle)
             {
                 motor.enabled = false;
-                verticalSpeed = 0f;
+                ResetMovement();
                 return;
             }
             if (sceneName != "JumpMap" && sceneName != "PuzzleStation" && sceneName != "TestRoom" && sceneName != "Bootstrap") return;
             Cursor.lockState = CursorLockMode.Locked;
             Cursor.visible = false;
             if (motor != null) motor.enabled = false;
-            transform.SetPositionAndRotation(sceneName == "JumpMap" ? new Vector3(0f, 2f, 0f) : Vector3.zero, Quaternion.identity);
-            verticalSpeed = 0f;
+            // JumpMapBridge places the PC at the map's authored start position.
+            if (sceneName != "JumpMap") transform.position = Vector3.zero;
+            transform.rotation = Quaternion.identity;
+            ResetMovement();
             pitch = 0f;
             if (playerCamera != null) playerCamera.transform.localRotation = Quaternion.identity;
             if (motor != null) motor.enabled = true;
@@ -105,14 +115,42 @@ namespace Semicolon.Core
             if (keyboard.dKey.isPressed) move += transform.right;
             if (keyboard.aKey.isPressed) move -= transform.right;
             bool sprinting = keyboard.leftShiftKey.isPressed || keyboard.rightShiftKey.isPressed;
-            motor.Move(move.normalized * (sprinting ? sprintSpeed : speed) * Time.deltaTime);
-            if (motor.isGrounded && verticalSpeed < 0) verticalSpeed = -1;
-            if (motor.isGrounded && keyboard.spaceKey.wasPressedThisFrame) verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * Physics.gravity.y);
+            // isGrounded describes the last Move call. Keep horizontal and vertical motion
+            // in one Move so walking cannot erase the grounding result before jump input.
+            if (motor.isGrounded && verticalSpeed <= 0f) lastGroundedTime = Time.time;
+            if (keyboard.spaceKey.wasPressedThisFrame) jumpRequestedTime = Time.time;
+            if (Time.time - lastGroundedTime <= .12f && Time.time - jumpRequestedTime <= .15f)
+            {
+                verticalSpeed = Mathf.Sqrt(jumpHeight * -2f * Physics.gravity.y);
+                lastGroundedTime = jumpRequestedTime = float.NegativeInfinity;
+            }
+            else if (motor.isGrounded && verticalSpeed < 0f) verticalSpeed = -2f;
             verticalSpeed += Physics.gravity.y * Time.deltaTime;
-            motor.Move(Vector3.up * verticalSpeed * Time.deltaTime);
+            float movementSpeed = movementSpeedOverride ?? (sprinting ? sprintSpeed : speed);
+            Vector3 displacement = (move.normalized * movementSpeed + Vector3.up * verticalSpeed) * Time.deltaTime;
+            CollisionFlags collisions = motor.Move(displacement + platformMotion);
+            platformMotion = Vector3.zero;
+            if ((collisions & CollisionFlags.Below) != 0 && verticalSpeed <= 0f)
+            {
+                verticalSpeed = -2f;
+                lastGroundedTime = Time.time;
+            }
+            if ((collisions & CollisionFlags.Above) != 0 && verticalSpeed > 0f) verticalSpeed = 0f;
             if (keyboard.eKey.wasPressedThisFrame && playerCamera != null && Physics.Raycast(playerCamera.transform.position, playerCamera.transform.forward, out var hit, interactDistance))
                 hit.collider.GetComponentInParent<NetworkButton>()?.PressRpc();
             if (keyboard.escapeKey.wasPressedThisFrame) Cursor.lockState = CursorLockMode.None;
+        }
+
+        public void ResetMovement()
+        {
+            verticalSpeed = 0f;
+            platformMotion = Vector3.zero;
+            lastGroundedTime = jumpRequestedTime = float.NegativeInfinity;
+        }
+
+        public void CarryByPlatform(Vector3 displacement)
+        {
+            if (IsOwner && Role == PlayerRole.PC) platformMotion += displacement;
         }
 
         [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Owner)]

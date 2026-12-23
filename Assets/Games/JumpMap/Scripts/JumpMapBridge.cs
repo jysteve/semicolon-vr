@@ -1,93 +1,102 @@
 using System.Collections;
 using Unity.Netcode;
 using UnityEngine;
-using UnityEngine.XR.Hands;
 using Semicolon.Core;
 
 namespace Semicolon.Games.JumpMap
 {
-    // Scene NetworkObject: the host owns bridge position and completion.
+    // The host owns the walkable hands, the assistance station, and completion.
+    [DefaultExecutionOrder(-30)]
     public sealed class JumpMapBridge : NetworkBehaviour
     {
-        private static readonly XRHandJointID[,] FingerJoints =
-        {
-            { XRHandJointID.ThumbMetacarpal, XRHandJointID.ThumbProximal, XRHandJointID.ThumbDistal, XRHandJointID.ThumbTip },
-            { XRHandJointID.IndexProximal, XRHandJointID.IndexIntermediate, XRHandJointID.IndexDistal, XRHandJointID.IndexTip },
-            { XRHandJointID.MiddleProximal, XRHandJointID.MiddleIntermediate, XRHandJointID.MiddleDistal, XRHandJointID.MiddleTip },
-            { XRHandJointID.RingProximal, XRHandJointID.RingIntermediate, XRHandJointID.RingDistal, XRHandJointID.RingTip },
-            { XRHandJointID.LittleProximal, XRHandJointID.LittleIntermediate, XRHandJointID.LittleDistal, XRHandJointID.LittleTip }
-        };
-        private const float FingerVisualScale = 3.5f;
+        private const float HandScale = 4.5f;
+        private const float HandSizeMultiplier = 2f;
+        private const float MaxHandDistance = 8f;
+        private const float HandTimeout = .75f;
+        private const float FollowDistance = 1.7f;
+        private const float FollowHeight = .85f;
+        private const float FollowInterval = .7f;
+        [SerializeField] private Transform bridge;
+        private static readonly Vector3 StartPosition = new(1f, 1f, -7.5f);
+        private Vector3 worldStartPosition;
 
-        private sealed class HandVisual
+        private readonly NetworkVariable<bool> completed = new();
+        private readonly NetworkVariable<Vector3> handAnchor = new();
+        private readonly NetworkVariable<Vector3> stationEye = new();
+        private readonly NetworkVariable<Quaternion> stationRotation = new(Quaternion.identity);
+        private readonly NetworkVariable<int> stationRevision = new();
+        private readonly NetworkVariable<float> stationScale = new(HandScale);
+        private readonly NetworkVariable<Vector2> handHalfArea = new(new Vector2(MaxHandDistance, MaxHandDistance));
+        private readonly NetworkVariable<Quaternion> handAreaRotation = new(Quaternion.identity);
+
+        private sealed class HandState
         {
-            public GameObject root;
-            public Transform[,] segments = new Transform[5, 3];
+            public QuestHandVisual visual;
+            public readonly Vector3[] offsets = new Vector3[QuestHandVisual.JointCount];
+            public Vector3 position;
+            public Quaternion rotation = Quaternion.identity;
+            public Vector3 renderedPosition;
+            public Quaternion renderedRotation = Quaternion.identity;
+            public bool visible, solid;
+            public bool rendered;
+            public void Clear() { visible = solid = rendered = false; visual?.SetVisible(false); }
         }
 
-        [SerializeField] private Transform bridge;
-        [SerializeField] private Collider grabHandle;
-        [SerializeField] private float parkedX = 8f;
-        [SerializeField] private float connectedX = 0f;
-        [SerializeField] private float bridgeY = 0.25f;
-        private readonly NetworkVariable<float> bridgeX = new(8f);
-        private readonly NetworkVariable<bool> completed = new(false);
-        private readonly NetworkVariable<Vector3> leftPalmPosition = new(new Vector3(0f, .375f, 4f));
-        private readonly NetworkVariable<Vector3> rightPalmPosition = new(new Vector3(0f, .375f, 7f));
-        private readonly NetworkVariable<bool> leftPalmActive = new(false);
-        private readonly NetworkVariable<bool> rightPalmActive = new(false);
-        private readonly NetworkVariable<bool> leftHandVisible = new(false);
-        private readonly NetworkVariable<bool> rightHandVisible = new(false);
-        private readonly NetworkVariable<int> activeSection = new(-1);
-        private bool leftGrabbing, rightGrabbing;
+        private readonly HandState left = new(), right = new();
+        private readonly JumpMapAssistanceRoute route = new();
+        private readonly Vector3[] localLeft = new Vector3[QuestHandVisual.JointCount];
+        private readonly Vector3[] localRight = new Vector3[QuestHandVisual.JointCount];
+        private CoopPlayer pcPlayer;
+        private QuestConnectionPanel questPanel;
         private Camera questCamera;
         private Transform questRig;
-        private Vector3 oldRigPosition;
+        private Vector3 oldRigPosition, oldRigScale;
         private Quaternion oldRigRotation;
-        private float lastMoveTime;
-        private Semicolon.Core.CoopPlayer pcPlayer;
-        private LineRenderer leftHandRay, rightHandRay;
-        private Material handRayMaterial;
-        private Material palmMaterial;
-        private GameObject leftPalmPlatform, rightPalmPlatform, handSpan;
-        private Collider leftPalmCollider, rightPalmCollider, handSpanCollider;
-        private float nextHandSendTime;
-        private float lastHandUpdateTime;
-        private bool pcPlacedAtStart;
-        private QuestConnectionPanel questPanel;
-        private GameObject startMarker, finishMarker;
-        private Material startMaterial, finishMaterial;
-        private Material whiteHandMaterial, fadeMaterial;
-        private HandVisual leftHandVisual, rightHandVisual;
-        private GameObject fadeScreen;
-        private readonly Vector3[] leftFingerOffsets = new Vector3[20];
-        private readonly Vector3[] rightFingerOffsets = new Vector3[20];
-        private Quaternion leftFingerRotation = Quaternion.identity, rightFingerRotation = Quaternion.identity;
-        private bool leftFingerPoseValid, rightFingerPoseValid;
-        private float lastLeftFingerTime, lastRightFingerTime, nextFingerSendTime;
+        private GameObject handLink, startMarker, finishMarker, fadeScreen;
+        private Material whiteHandMaterial, startMaterial, finishMaterial, fadeMaterial;
+        private Collider handLinkCollider;
         private Renderer fadeRenderer;
-        private Coroutine sectionTransition;
-        private JumpMapSection pendingSection;
-        private JumpMapSection currentSection;
-        private int observedSection = -1;
+        private Coroutine stationTransition;
+        private JumpMapSection pendingSection, currentSection;
+        private int observedStation = -1, observedTracking = -1;
+        private int routeIndex = -1;
+        private bool pcPlacedAtStart;
+        private Vector3 lastFollowFeet;
+        private float lastStationMove;
+        private JumpMapFinish finishTrigger;
+        private float nextHandSendTime, lastHandUpdateTime;
 
         public override void OnNetworkSpawn()
         {
+            // The former grab-and-move test bridge is no longer gameplay.
+            if (bridge != null) bridge.gameObject.SetActive(false);
+            worldStartPosition = StartPosition;
+            foreach (var root in gameObject.scene.GetRootGameObjects())
+                if (root.name == "Tower Foundation")
+                {
+                    worldStartPosition = root.transform.TransformPoint(StartPosition);
+                    break;
+                }
+            Physics.SyncTransforms();
+            route.FindTower(gameObject.scene);
+            foreach (var root in gameObject.scene.GetRootGameObjects())
+                if (root.TryGetComponent<JumpMapFinish>(out var finish))
+                {
+                    finishTrigger = finish;
+                    finish.ConfigureLanding(route.TopLanding);
+                    break;
+                }
+            Physics.SyncTransforms();
+            CreateGoalMarkers();
             if (IsServer)
             {
-                bridgeX.Value = parkedX;
                 completed.Value = false;
-                leftPalmActive.Value = false;
-                rightPalmActive.Value = false;
-                leftHandVisible.Value = false;
-                rightHandVisible.Value = false;
-                activeSection.Value = -1;
+                stationRevision.Value = 0;
+                CreatePcHands();
+                Physics.SyncTransforms();
+                route.Build(gameObject.scene);
             }
-            CreatePalmPlatforms();
-            if (IsServer) CreatePcHandVisuals();
-            CreateGoalMarkers();
             BindQuestRig();
-            ApplyPosition();
         }
 
         private void BindQuestRig()
@@ -95,47 +104,35 @@ namespace Semicolon.Games.JumpMap
             if (IsServer || Application.platform != RuntimePlatform.Android || questCamera != null) return;
             questPanel = QuestConnectionPanel.Instance;
             if (questPanel == null || questPanel.ViewCamera == null) return;
+            questPanel.HandVisualScale = HandSizeMultiplier;
             questCamera = questPanel.ViewCamera;
             questRig = questCamera.transform.parent;
             oldRigPosition = questRig.position;
             oldRigRotation = questRig.rotation;
-            questRig.SetPositionAndRotation(new Vector3(9.5f, 1.5f, 5.5f), Quaternion.Euler(0f, -90f, 0f));
-            QuestHandInput.Refresh();
-            foreach (var player in FindObjectsByType<CoopPlayer>())
-                if (player.IsOwner && player.Role == CoopPlayer.PlayerRole.VR)
-                    player.transform.position = new Vector3(9.5f, 0f, 5.5f);
+            oldRigScale = questRig.localScale;
             CreateFadeScreen();
-            var baseMaterial = Resources.Load<Material>("QuestPanelBase");
-            if (baseMaterial != null)
-            {
-                handRayMaterial = new Material(baseMaterial);
-                handRayMaterial.SetColor("_BaseColor", new Color(.2f, .9f, 1f));
-                leftHandRay = CreateHandRay("Left hand aim");
-                rightHandRay = CreateHandRay("Right hand aim");
-            }
         }
 
         public override void OnNetworkDespawn()
         {
-            if (questPanel != null) questPanel.GameMessage = null;
-            if (sectionTransition != null) StopCoroutine(sectionTransition);
+            if (questPanel != null)
+            {
+                questPanel.GameMessage = null;
+                questPanel.HandVisualScale = 1f;
+            }
+            if (stationTransition != null) StopCoroutine(stationTransition);
             if (questRig != null)
             {
+                questRig.localScale = oldRigScale;
                 questRig.SetPositionAndRotation(oldRigPosition, oldRigRotation);
                 QuestHandInput.Refresh();
             }
+            left.visual?.Destroy();
+            right.visual?.Destroy();
+            if (handLink != null) Destroy(handLink);
+            if (whiteHandMaterial != null) Destroy(whiteHandMaterial);
             if (fadeScreen != null) Destroy(fadeScreen);
             if (fadeMaterial != null) Destroy(fadeMaterial);
-            if (leftHandVisual != null) Destroy(leftHandVisual.root);
-            if (rightHandVisual != null) Destroy(rightHandVisual.root);
-            if (whiteHandMaterial != null) Destroy(whiteHandMaterial);
-            if (leftHandRay != null) Destroy(leftHandRay.gameObject);
-            if (rightHandRay != null) Destroy(rightHandRay.gameObject);
-            if (handRayMaterial != null) Destroy(handRayMaterial);
-            if (leftPalmPlatform != null) Destroy(leftPalmPlatform);
-            if (rightPalmPlatform != null) Destroy(rightPalmPlatform);
-            if (handSpan != null) Destroy(handSpan);
-            if (palmMaterial != null) Destroy(palmMaterial);
             if (startMarker != null) Destroy(startMarker);
             if (finishMarker != null) Destroy(finishMarker);
             if (startMaterial != null) Destroy(startMaterial);
@@ -145,84 +142,136 @@ namespace Semicolon.Games.JumpMap
         private void Update()
         {
             if (!IsSpawned) return;
-            BindQuestRig();
-            ApplyPosition();
-            ApplyPalmPlatforms();
-            if (IsServer) ApplyPcHandVisuals();
-            if (questPanel != null)
-                questPanel.GameMessage = completed.Value ? "GOAL! PC reached the finish" : null;
             if (IsServer)
             {
-                if (Time.time - lastHandUpdateTime > .3f)
-                {
-                    leftPalmActive.Value = false;
-                    rightPalmActive.Value = false;
-                    leftHandVisible.Value = false;
-                    rightHandVisible.Value = false;
-                }
-                if (pcPlayer == null)
-                    foreach (var player in FindObjectsByType<Semicolon.Core.CoopPlayer>())
-                        if (player.IsOwner && player.Role == Semicolon.Core.CoopPlayer.PlayerRole.PC)
-                            pcPlayer = player;
-                if (pcPlayer != null && !pcPlacedAtStart)
-                {
-                    PlacePcAtStart();
-                    pcPlacedAtStart = true;
-                }
-                if (pcPlayer != null && pcPlayer.transform.position.y < -5f)
-                    PlacePcAtStart();
-                if (pendingSection != null && FindPcSupport() == null)
-                {
-                    leftPalmActive.Value = false;
-                    rightPalmActive.Value = false;
-                    leftHandVisible.Value = false;
-                    rightHandVisible.Value = false;
-                    currentSection = pendingSection;
-                    activeSection.Value = pendingSection.SectionIndex;
-                    pendingSection = null;
-                }
+                UpdateHost();
+                return;
             }
-            if (IsClient && !IsServer && questRig != null && activeSection.Value != observedSection)
+            BindQuestRig();
+            if (questPanel != null) questPanel.GameMessage = completed.Value ? "GOAL! PC reached the finish" : null;
+            if (questRig == null || stationRevision.Value == 0) return;
+            if (stationTransition == null &&
+                (observedStation != stationRevision.Value ||
+                 questPanel.IsHeadTracked && observedTracking != questPanel.TrackingRevision))
             {
-                observedSection = activeSection.Value;
-                if (observedSection >= 0)
-                    foreach (var section in FindObjectsByType<JumpMapSection>(FindObjectsSortMode.None))
-                        if (section.SectionIndex == observedSection && section.VrStation != null)
-                        {
-                            currentSection = section;
-                            if (sectionTransition != null) StopCoroutine(sectionTransition);
-                            sectionTransition = StartCoroutine(FadeToSection(section.VrStation));
-                            break;
-                        }
+                observedStation = stationRevision.Value;
+                observedTracking = questPanel.TrackingRevision;
+                stationTransition = StartCoroutine(FadeToStation());
             }
-            if (IsClient && !IsServer && questCamera != null && sectionTransition == null)
+            if (stationTransition == null) SendHandTracking();
+        }
+
+        private void UpdateHost()
+        {
+            if (pcPlayer == null)
+                foreach (var player in FindObjectsByType<CoopPlayer>())
+                    if (player.IsOwner && player.Role == CoopPlayer.PlayerRole.PC) { pcPlayer = player; break; }
+            if (pcPlayer != null && (!pcPlacedAtStart || pcPlayer.transform.position.y < -5f))
             {
-                SendPalmTracking();
-                SendFingerTracking();
-                if (completed.Value || (questPanel != null && questPanel.IsGameMenuOpen))
+                PlacePcAtStart();
+                pcPlacedAtStart = true;
+                currentSection = pendingSection = null;
+                routeIndex = -1;
+                UpdateAutomaticStation(true);
+            }
+            if (pcPlayer == null) return;
+            var support = FindPcSupport();
+            if (pendingSection != null && support == null)
+            {
+                currentSection = pendingSection;
+                pendingSection = null;
+                routeIndex = -1;
+                Transform target = currentSection.HandTarget;
+                Transform station = currentSection.VrStation;
+                Vector3 anchor = target != null ? target.position : PcFeet();
+                float scale = Mathf.Clamp(currentSection.HandMotionScale * HandScale / 2f, 1f, 12f);
+                Vector3 eye = route.ClampEye(station.position, PcFeet());
+                Vector3 direction = Vector3.ProjectOnPlane(anchor-PcFeet(),Vector3.up);
+                if (direction.sqrMagnitude<.01f) direction=pcPlayer.transform.forward;
+                if (JumpMapAssistanceRoute.IsBesidePath(eye,PcFeet(),direction) && route.IsSafeView(eye, PcFeet()))
+                    SetStation(anchor, station.rotation, eye, scale);
+                else if (route.TryView(anchor, direction, PcFeet(), scale, true, out eye, out var rotation))
+                    SetStation(anchor, rotation, eye, scale);
+            }
+            else if (support == null && pcPlayer.IsGrounded) UpdateAutomaticStation(false);
+
+            if (Time.time - lastHandUpdateTime > (support != null ? 1.5f : HandTimeout))
+            {
+                left.Clear();
+                right.Clear();
+            }
+            ApplyHandPlatforms(support);
+        }
+
+        private void UpdateAutomaticStation(bool force)
+        {
+            Vector3 feet = PcFeet();
+            if (currentSection != null)
+            {
+                Vector3 delta = feet - handAnchor.Value;
+                if (delta.sqrMagnitude <= MaxHandDistance * MaxHandDistance && Mathf.Abs(delta.y) <= 3.5f) return;
+                currentSection = null;
+                force = true;
+            }
+            Collider ground = null;
+            if (Physics.Raycast(feet + Vector3.up * .2f, Vector3.down, out var hit, .6f,
+                    Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore)) ground = hit.collider;
+            if (routeIndex >= 0)
+            {
+                // Keep both hands and the camera stable on the departure platform and while crossing.
+                // Landing on another solid platform (including falling back) releases the old station.
+                if (!ground || JumpMapAssistanceRoute.SamePlatform(ground, route[routeIndex].From)) return;
+                routeIndex = -1;
+                force = true;
+            }
+            int next = route.FindOutgoing(ground);
+            Vector3 moved = feet - lastFollowFeet;
+            Vector3 direction = next >= 0 ? route.DirectionFrom(next, feet) :
+                Vector3.ProjectOnPlane(moved, Vector3.up).sqrMagnitude > .25f ? moved : pcPlayer.transform.forward;
+            if (next >= 0 && route[next].RequiresHelp)
+            {
+                var station = route[next];
+                if (route.TryView(station.Anchor, direction, feet, station.Scale, true, out var eye, out var rotation))
                 {
-                    leftGrabbing = rightGrabbing = false;
-                    if (leftHandRay != null) leftHandRay.enabled = false;
-                    if (rightHandRay != null) rightHandRay.enabled = false;
+                    routeIndex = next;
+                    SetStation(station.Anchor, rotation, eye, station.Scale);
                     return;
                 }
-                DriveHand(true, ref leftGrabbing, leftHandRay);
-                if (leftGrabbing) rightGrabbing = false;
-                if (leftGrabbing)
-                {
-                    if (rightHandRay != null) rightHandRay.enabled = false;
-                }
-                else DriveHand(false, ref rightGrabbing, rightHandRay);
             }
+            bool beside = JumpMapAssistanceRoute.IsBesidePath(stationEye.Value, feet, direction);
+            if (!force && stationRevision.Value != 0 && (Time.time - lastStationMove < FollowInterval ||
+                (beside && Vector3.ProjectOnPlane(moved, Vector3.up).sqrMagnitude < FollowDistance * FollowDistance &&
+                 Mathf.Abs(moved.y) < FollowHeight && route.IsSafeView(stationEye.Value, feet)))) return;
+            if (route.TryView(feet, direction, feet, HandScale, false, out var followEye, out var facing))
+            {
+                lastFollowFeet = feet;
+                SetStation(feet, facing, followEye, HandScale);
+            }
+        }
+
+        private void LateUpdate()
+        {
+            if (questRig == null || stationRevision.Value == 0 || stationTransition != null) return;
+            Vector3 eye = questCamera.transform.position;
+            questRig.position += route.ClampEye(eye, stationEye.Value) - eye;
+        }
+
+        private Vector3 PcFeet()
+        {
+            var motor = pcPlayer.GetComponent<CharacterController>();
+            return pcPlayer.transform.TransformPoint(motor.center - Vector3.up * motor.height * .5f);
         }
 
         private void PlacePcAtStart()
         {
             var motor = pcPlayer.GetComponent<CharacterController>();
-            if (motor != null) motor.enabled = false;
-            pcPlayer.transform.position = new Vector3(0f, 2f, 0f);
-            pcPlayer.transform.rotation = Quaternion.identity;
-            if (motor != null) motor.enabled = true;
+            motor.enabled = false;
+            Vector3 position = worldStartPosition;
+            if (Physics.Raycast(position, Vector3.down, out var ground, motor.height, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                position.y = Mathf.Max(position.y, ground.point.y + motor.height * .5f - motor.center.y + motor.skinWidth);
+            pcPlayer.transform.SetPositionAndRotation(position, Quaternion.identity);
+            pcPlayer.ResetMovement();
+            motor.enabled = true;
         }
 
         public void EnterSection(JumpMapSection section, CoopPlayer player)
@@ -230,8 +279,56 @@ namespace Semicolon.Games.JumpMap
             if (!IsServer || section == null || section.VrStation == null || section.SectionIndex < 0 ||
                 section.gameObject.scene != gameObject.scene || player == null || !player.IsSpawned ||
                 player.Role != CoopPlayer.PlayerRole.PC || player.OwnerClientId != NetworkManager.ServerClientId ||
-                section.SectionIndex == activeSection.Value) return;
+                section == currentSection) return;
             pendingSection = section;
+        }
+
+        private void SetStation(Vector3 anchor, Quaternion facing, Vector3 eye, float scale)
+        {
+            left.Clear();
+            right.Clear();
+            if (handLink != null) handLink.SetActive(false);
+            handAnchor.Value = anchor;
+            var yaw = Quaternion.Euler(0f, facing.eulerAngles.y, 0f);
+            stationRotation.Value = yaw;
+            stationScale.Value = scale;
+            handHalfArea.Value = currentSection != null ? currentSection.HandAreaHalfSize : new Vector2(MaxHandDistance, MaxHandDistance);
+            handAreaRotation.Value = currentSection != null && currentSection.HandTarget != null
+                ? Quaternion.Euler(0f, currentSection.HandTarget.eulerAngles.y, 0f) : Quaternion.identity;
+            stationEye.Value = eye;
+            stationRevision.Value++;
+            lastStationMove = Time.time;
+            lastHandUpdateTime = 0f;
+            Debug.Log($"JumpMap assistance station {stationRevision.Value}: eye={eye}, gap={anchor}");
+        }
+
+        private IEnumerator FadeToStation()
+        {
+            if (fadeRenderer != null) fadeRenderer.enabled = true;
+            for (float t = 0; t < .18f; t += Time.unscaledDeltaTime)
+            {
+                SetFade(Mathf.Clamp01(t / .18f));
+                yield return null;
+            }
+            SetFade(1f);
+            Quaternion rotation = stationRotation.Value * Quaternion.Euler(0f, -questCamera.transform.localEulerAngles.y, 0f);
+            questRig.localScale = oldRigScale * stationScale.Value;
+            questRig.rotation = rotation;
+            // Scale the tracking space itself: the visible hands and their collision poses
+            // now have the same world coordinates rather than being projected onto a fixed floor.
+            questRig.position = stationEye.Value - questRig.TransformVector(questCamera.transform.localPosition);
+            observedStation = stationRevision.Value;
+            observedTracking = questPanel.TrackingRevision;
+            QuestHandInput.Refresh();
+            yield return new WaitForSecondsRealtime(.08f);
+            for (float t = 0; t < .18f; t += Time.unscaledDeltaTime)
+            {
+                SetFade(1f - Mathf.Clamp01(t / .18f));
+                yield return null;
+            }
+            SetFade(0f);
+            if (fadeRenderer != null) fadeRenderer.enabled = false;
+            stationTransition = null;
         }
 
         private void CreateFadeScreen()
@@ -240,152 +337,213 @@ namespace Semicolon.Games.JumpMap
             if (source == null || questCamera == null) return;
             fadeMaterial = new Material(source);
             fadeMaterial.renderQueue = 4200;
-            fadeMaterial.SetColor("_BaseColor", new Color(0f, 0f, 0f, 0f));
             fadeScreen = GameObject.CreatePrimitive(PrimitiveType.Quad);
-            fadeScreen.name = "Section transition fade";
+            fadeScreen.name = "Assistance station fade";
             fadeScreen.transform.SetParent(questCamera.transform, false);
-            fadeScreen.transform.localPosition = new Vector3(0f, 0f, .3f);
+            fadeScreen.transform.localPosition = new Vector3(0, 0, .3f);
             fadeScreen.transform.localScale = new Vector3(2f, 2f, 1f);
-            Destroy(fadeScreen.GetComponent<Collider>());
+            var collider = fadeScreen.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
             fadeRenderer = fadeScreen.GetComponent<Renderer>();
             fadeRenderer.sharedMaterial = fadeMaterial;
             fadeRenderer.enabled = false;
-        }
-
-        private IEnumerator FadeToSection(Transform station)
-        {
-            if (fadeRenderer != null) fadeRenderer.enabled = true;
-            for (float t = 0f; t < .18f; t += Time.unscaledDeltaTime)
-            {
-                SetFade(Mathf.Clamp01(t / .18f));
-                yield return null;
-            }
-            SetFade(1f);
-            questRig.SetPositionAndRotation(station.position, station.rotation);
-            yield return new WaitForSecondsRealtime(.08f);
-            for (float t = 0f; t < .18f; t += Time.unscaledDeltaTime)
-            {
-                SetFade(1f - Mathf.Clamp01(t / .18f));
-                yield return null;
-            }
             SetFade(0f);
-            if (fadeRenderer != null) fadeRenderer.enabled = false;
-            sectionTransition = null;
         }
 
         private void SetFade(float alpha)
         {
-            if (fadeMaterial != null)
-                fadeMaterial.SetColor("_BaseColor", new Color(0f, 0f, 0f, alpha));
+            if (fadeMaterial != null) fadeMaterial.SetColor("_BaseColor", new Color(0f, 0f, 0f, alpha));
         }
 
-        private void ApplyPosition()
+        private void CreatePcHands()
         {
-            if (bridge != null) bridge.position = new Vector3(bridgeX.Value, bridgeY, 5.5f);
-        }
-
-        private void CreatePalmPlatforms()
-        {
-            var source = bridge != null ? bridge.GetComponent<Renderer>().sharedMaterial : null;
-            if (source == null) return;
-            palmMaterial = new Material(source);
-            palmMaterial.SetColor("_BaseColor", new Color(.2f, .9f, .85f));
-            leftPalmPlatform = CreatePlatform("Left VR palm", new Vector3(1.4f, .25f, 1.6f));
-            rightPalmPlatform = CreatePlatform("Right VR palm", new Vector3(1.4f, .25f, 1.6f));
-            handSpan = CreatePlatform("Bridge made by VR hands", new Vector3(1.4f, .25f, 1.6f));
-            leftPalmCollider = leftPalmPlatform.GetComponent<Collider>();
-            rightPalmCollider = rightPalmPlatform.GetComponent<Collider>();
-            handSpanCollider = handSpan.GetComponent<Collider>();
-        }
-
-        private void CreatePcHandVisuals()
-        {
-            var source = bridge != null ? bridge.GetComponent<Renderer>().sharedMaterial : null;
-            if (source == null) return;
+            var source = bridge != null ? bridge.GetComponent<Renderer>()?.sharedMaterial : null;
+            if (source == null) source = Resources.Load<Material>("QuestPanelBase");
             whiteHandMaterial = new Material(source);
             whiteHandMaterial.SetColor("_BaseColor", Color.white);
-            leftHandVisual = CreateHandVisual("VR left hand");
-            rightHandVisual = CreateHandVisual("VR right hand");
-            if (leftPalmPlatform != null) leftPalmPlatform.GetComponent<Renderer>().enabled = false;
-            if (rightPalmPlatform != null) rightPalmPlatform.GetComponent<Renderer>().enabled = false;
-            if (handSpan != null) handSpan.GetComponent<Renderer>().sharedMaterial = whiteHandMaterial;
+            left.visual = new QuestHandVisual("VR left hand", null, whiteHandMaterial, true);
+            right.visual = new QuestHandVisual("VR right hand", null, whiteHandMaterial, true);
+            handLink = GameObject.CreatePrimitive(PrimitiveType.Cube);
+            handLink.name = "Joined fingertips";
+            handLink.layer = 2;
+            handLink.GetComponent<Renderer>().sharedMaterial = whiteHandMaterial;
+            handLinkCollider = handLink.GetComponent<Collider>();
+            var body = handLink.AddComponent<Rigidbody>();
+            body.isKinematic = true;
+            body.useGravity = false;
+            handLink.SetActive(false);
         }
 
-        private HandVisual CreateHandVisual(string name)
+        private void SendHandTracking()
         {
-            var visual = new HandVisual { root = new GameObject(name) };
-            CreateHandPart(visual.root.transform, "Palm", PrimitiveType.Cube,
-                Vector3.zero, new Vector3(.88f, .12f, .62f), Quaternion.identity);
-            for (int finger = 0; finger < 4; finger++)
-                for (int segment = 0; segment < 3; segment++)
-                    visual.segments[finger + 1, segment] = CreateHandPart(visual.root.transform,
-                        "Finger " + (finger + 1) + " segment " + segment, PrimitiveType.Capsule,
-                        Vector3.zero, Vector3.one * .1f, Quaternion.identity);
-            for (int segment = 0; segment < 3; segment++)
-                visual.segments[0, segment] = CreateHandPart(visual.root.transform,
-                    "Thumb segment " + segment, PrimitiveType.Capsule,
-                    Vector3.zero, Vector3.one * .12f, Quaternion.identity);
-            visual.root.SetActive(false);
-            return visual;
+            if (Time.time < nextHandSendTime) return;
+            nextHandSendTime = Time.time + .05f;
+            bool menu = questPanel.IsGameMenuOpen;
+            bool l = ReadWorldHand(true, localLeft, out Pose lp, out bool ls);
+            bool r = ReadWorldHand(false, localRight, out Pose rp, out bool rs);
+            UpdateHandsRpc(observedStation, menu, l, ls, lp.position, lp.rotation, localLeft,
+                r, rs, rp.position, rp.rotation, localRight);
         }
 
-        private Transform CreateHandPart(Transform parent, string name, PrimitiveType shape,
-            Vector3 position, Vector3 scale, Quaternion rotation)
+        private bool ReadWorldHand(bool isLeft, Vector3[] offsets, out Pose world, out bool solid)
         {
-            var part = GameObject.CreatePrimitive(shape);
-            part.name = name;
-            part.transform.SetParent(parent, false);
-            part.transform.localPosition = position;
-            part.transform.localScale = scale;
-            part.transform.localRotation = rotation;
-            Destroy(part.GetComponent<Collider>());
-            part.GetComponent<Renderer>().sharedMaterial = whiteHandMaterial;
-            return part.transform;
+            world = default;
+            solid = false;
+            if (!QuestHandVisual.TryRead(isLeft, offsets, out Pose palm)) return false;
+            world = new Pose(questRig.TransformPoint(palm.position), questRig.rotation * palm.rotation);
+            if (!InsideHandArea(world.position)) return false;
+            if (QuestHandInput.TryGetPalm(isLeft, out _, out bool pinch)) solid = !pinch;
+            return true;
         }
 
-        private void ApplyPcHandVisuals()
+        [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone, Delivery = RpcDelivery.Unreliable)]
+        private void UpdateHandsRpc(int revision, bool menu,
+            bool l, bool ls, Vector3 lp, Quaternion lr, Vector3[] lo,
+            bool r, bool rs, Vector3 rp, Quaternion rr, Vector3[] ro, RpcParams rpc = default)
         {
-            if (leftHandVisual == null || rightHandVisual == null) return;
-            ApplyHandVisual(leftHandVisual, leftPalmPosition.Value, leftHandVisible.Value,
-                leftFingerRotation, leftFingerOffsets, leftFingerPoseValid && Time.time - lastLeftFingerTime < .3f);
-            ApplyHandVisual(rightHandVisual, rightPalmPosition.Value, rightHandVisible.Value,
-                rightFingerRotation, rightFingerOffsets, rightFingerPoseValid && Time.time - lastRightFingerTime < .3f);
+            ulong id = rpc.Receive.SenderClientId;
+            if (!IsServer || id == NetworkManager.ServerClientId || revision != stationRevision.Value ||
+                !NetworkManager.ConnectedClients.TryGetValue(id, out var client) || !client.PlayerObject ||
+                !client.PlayerObject.TryGetComponent<CoopPlayer>(out var player) ||
+                player.Role != CoopPlayer.PlayerRole.VR || player.OwnerClientId != id) return;
+            float now = Time.time;
+            if (lastHandUpdateTime > 0f && now - lastHandUpdateTime < .025f) return;
+            float maxStep = 22f * Mathf.Clamp(now - lastHandUpdateTime, .04f, .2f);
+            lastHandUpdateTime = now;
+            // Opening an in-game menu temporarily holds the current walking surface.
+            if (menu) return;
+            ReadRemoteHand(left, l, ls, lp, lr, lo, maxStep);
+            ReadRemoteHand(right, r, rs, rp, rr, ro, maxStep);
         }
 
-        private static void ApplyHandVisual(HandVisual hand, Vector3 palmPosition, bool visible,
-            Quaternion rotation, Vector3[] offsets, bool fingersValid)
+        private void ReadRemoteHand(HandState hand, bool tracked, bool solid, Vector3 position,
+            Quaternion rotation, Vector3[] offsets, float maxStep)
         {
-            hand.root.transform.position = palmPosition + Vector3.up * .06f;
-            hand.root.transform.rotation = rotation;
-            if (hand.root.activeSelf != visible) hand.root.SetActive(visible);
-            if (!visible) return;
-            for (int finger = 0; finger < 5; finger++)
-                for (int segment = 0; segment < 3; segment++)
+            if (!tracked)
+            {
+                hand.visible = hand.solid = hand.rendered = false;
+                return;
+            }
+            if (!ValidHand(position, rotation, offsets)) { hand.Clear(); return; }
+            hand.position = hand.visible ? Vector3.MoveTowards(hand.position, position, maxStep) : position;
+            hand.rotation = rotation.normalized;
+            System.Array.Copy(offsets, hand.offsets, QuestHandVisual.JointCount);
+            hand.visible = true;
+            hand.solid = solid;
+        }
+
+        private bool ValidHand(Vector3 position, Quaternion rotation, Vector3[] offsets)
+        {
+            if (!Finite(position) || !InsideHandArea(position) ||
+                !Finite(rotation.x) || !Finite(rotation.y) || !Finite(rotation.z) || !Finite(rotation.w) ||
+                Mathf.Abs(Quaternion.Dot(rotation, rotation) - 1f) > .2f ||
+                offsets == null || offsets.Length != QuestHandVisual.JointCount) return false;
+            for (int i = 0; i < offsets.Length; i++)
+                if (!Finite(offsets[i]) || offsets[i].sqrMagnitude > .16f ||
+                    (i % 4 != 0 && Vector3.Distance(offsets[i], offsets[i - 1]) > .14f)) return false;
+            return true;
+        }
+
+        private bool InsideHandArea(Vector3 position)
+        {
+            Vector3 local = Quaternion.Inverse(handAreaRotation.Value) * (position - handAnchor.Value);
+            Vector2 size = handHalfArea.Value;
+            return local.sqrMagnitude <= MaxHandDistance * MaxHandDistance &&
+                Mathf.Abs(local.x) <= Mathf.Max(.1f, size.x) && Mathf.Abs(local.z) <= Mathf.Max(.1f, size.y);
+        }
+
+        private static bool Finite(Vector3 value) => Finite(value.x) && Finite(value.y) && Finite(value.z);
+        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
+
+        private void ApplyHandPlatforms(Collider support)
+        {
+            if (left.visual == null) return;
+            Vector3 feet = PcFeet();
+            Vector3 supportLocal = support != null ? support.transform.InverseTransformPoint(feet) : Vector3.zero;
+            ApplyHand(left);
+            ApplyHand(right);
+            ApplyHandLink();
+            Physics.SyncTransforms();
+            if (support != null && support.enabled && support.gameObject.activeInHierarchy)
+            {
+                Vector3 carry = support.transform.TransformPoint(supportLocal) - feet;
+                if (carry.sqrMagnitude > .000001f && carry.sqrMagnitude < 1.21f)
+                    pcPlayer.CarryByPlatform(carry);
+            }
+        }
+
+        private void ApplyHand(HandState hand)
+        {
+            if (hand.visible)
+            {
+                hand.renderedPosition = hand.rendered ? Vector3.MoveTowards(hand.renderedPosition, hand.position, 22f * Time.deltaTime) : hand.position;
+                hand.renderedRotation = hand.rendered ? Quaternion.Slerp(hand.renderedRotation, hand.rotation, Time.deltaTime * 20f) : hand.rotation;
+            }
+            hand.visual.Apply(hand.renderedPosition, hand.renderedRotation, hand.offsets, stationScale.Value * HandSizeMultiplier, hand.visible, hand.solid);
+            hand.rendered = hand.visible;
+        }
+
+        private void ApplyHandLink()
+        {
+            if (!left.visible || !left.solid || !right.visible || !right.solid)
+            { handLink.SetActive(false); return; }
+            // Only fill the short seam between palms or fingertips that are actually touching.
+            Vector3 a = left.renderedPosition, b = right.renderedPosition;
+            float nearest = (a - b).sqrMagnitude;
+            float scale = stationScale.Value * HandSizeMultiplier;
+            for (int i = 0; i < 5; i++)
+                for (int j = 0; j < 5; j++)
                 {
-                    var part = hand.segments[finger, segment];
-                    if (part.gameObject.activeSelf != fingersValid) part.gameObject.SetActive(fingersValid);
-                    if (!fingersValid) continue;
-                    Vector3 start = offsets[finger * 4 + segment];
-                    Vector3 end = offsets[finger * 4 + segment + 1];
-                    Vector3 direction = end - start;
-                    float length = direction.magnitude;
-                    part.localPosition = (start + end) * .5f;
-                    if (length > .001f) part.localRotation = Quaternion.FromToRotation(Vector3.up, direction);
-                    float width = finger == 0 ? .12f : .1f;
-                    part.localScale = new Vector3(width, Mathf.Max(.01f, length * .5f), width);
+                    Vector3 p = left.renderedPosition + left.renderedRotation * (left.offsets[i * 4 + 3] * scale);
+                    Vector3 q = right.renderedPosition + right.renderedRotation * (right.offsets[j * 4 + 3] * scale);
+                    float distance = (p - q).sqrMagnitude;
+                    if (distance < nearest) { nearest = distance; a = p; b = q; }
                 }
+            float palmDistance = scale * .115f;
+            float seamDistance = scale * .06f;
+            bool closePalms = (left.renderedPosition - right.renderedPosition).sqrMagnitude < palmDistance * palmDistance;
+            bool connected = (nearest <= seamDistance * seamDistance || closePalms) && Mathf.Abs(a.y - b.y) <= scale * .04f;
+            handLink.SetActive(connected);
+            if (!connected) return;
+            Vector3 delta = Vector3.ProjectOnPlane(b - a, Vector3.up);
+            handLink.transform.SetPositionAndRotation((a + b) * .5f,
+                delta.sqrMagnitude > .001f ? Quaternion.LookRotation(delta.normalized) : Quaternion.identity);
+            handLink.transform.localScale = new Vector3(scale * .087f, scale * .016f, delta.magnitude + scale * .027f);
         }
+
+        private Collider FindPcSupport()
+        {
+            if (pcPlayer == null || left.visual == null) return null;
+            var motor = pcPlayer.GetComponent<CharacterController>();
+            if (!motor.enabled) return null;
+            Vector3 origin = PcFeet() + Vector3.up * .25f;
+            if (Physics.Raycast(origin, Vector3.down, out var hit, .45f, ~0, QueryTriggerInteraction.Ignore) &&
+                IsHandSupport(hit.collider)) return hit.collider;
+            if (Physics.SphereCast(origin, .14f, Vector3.down, out hit, .35f, ~0, QueryTriggerInteraction.Ignore) &&
+                IsHandSupport(hit.collider)) return hit.collider;
+            return null;
+        }
+
+        private bool IsHandSupport(Collider collider) => left.visual.Owns(collider) ||
+            right.visual.Owns(collider) || collider == handLinkCollider;
 
         private void CreateGoalMarkers()
         {
-            var source = bridge != null ? bridge.GetComponent<Renderer>().sharedMaterial : null;
+            var source = bridge != null ? bridge.GetComponent<Renderer>()?.sharedMaterial : null;
+            if (source == null && route.TopLanding != null) source = route.TopLanding.GetComponent<Renderer>()?.sharedMaterial;
+            if (source == null) source = Resources.Load<Material>("QuestPanelBase");
             if (source == null) return;
             startMaterial = new Material(source);
             finishMaterial = new Material(source);
             startMaterial.SetColor("_BaseColor", new Color(.12f, .9f, .3f));
             finishMaterial.SetColor("_BaseColor", new Color(1f, .85f, .1f));
-            startMarker = CreateMarker("START marker", new Vector3(0f, .55f, 0f), startMaterial);
-            finishMarker = CreateMarker("GOAL marker", new Vector3(0f, .55f, 10.3f), finishMaterial);
+            Vector3 markerPosition = worldStartPosition;
+            if (Physics.Raycast(markerPosition, Vector3.down, out var ground, 3f, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore))
+                markerPosition.y = ground.point.y + .05f;
+            startMarker = CreateMarker("START marker", markerPosition, startMaterial);
+            if (finishTrigger != null)
+                finishMarker = CreateMarker("GOAL marker", finishTrigger.MarkerPosition, finishMaterial);
         }
 
         private static GameObject CreateMarker(string name, Vector3 position, Material material)
@@ -395,293 +553,32 @@ namespace Semicolon.Games.JumpMap
             marker.transform.position = position;
             marker.transform.localScale = new Vector3(1.25f, .035f, 1.25f);
             marker.GetComponent<Renderer>().sharedMaterial = material;
-            Destroy(marker.GetComponent<Collider>());
+            var collider = marker.GetComponent<Collider>();
+            collider.enabled = false;
+            Destroy(collider);
             return marker;
         }
 
-        private GameObject CreatePlatform(string name, Vector3 scale)
-        {
-            var platform = GameObject.CreatePrimitive(PrimitiveType.Cube);
-            platform.name = name;
-            platform.layer = 2; // Ignore aim rays while keeping the physical walking collider.
-            platform.transform.localScale = scale;
-            platform.GetComponent<Renderer>().sharedMaterial = palmMaterial;
-            var body = platform.AddComponent<Rigidbody>();
-            body.isKinematic = true;
-            body.useGravity = false;
-            platform.SetActive(false);
-            return platform;
-        }
-
-        private void ApplyPalmPlatforms()
-        {
-            if (leftPalmPlatform == null) return;
-            var support = IsServer ? FindPcSupport() : null;
-            Vector3 previousSupportPosition = support != null ? support.transform.position : Vector3.zero;
-            SetPlatform(leftPalmPlatform, leftPalmActive.Value, leftPalmPosition.Value, Quaternion.identity);
-            SetPlatform(rightPalmPlatform, rightPalmActive.Value, rightPalmPosition.Value, Quaternion.identity);
-            bool spanActive = leftPalmActive.Value && rightPalmActive.Value;
-            if (spanActive)
-            {
-                Vector3 delta = rightPalmPosition.Value - leftPalmPosition.Value;
-                handSpan.transform.localScale = new Vector3(1.4f, .25f, delta.magnitude + 1.6f);
-                SetPlatform(handSpan, true, (leftPalmPosition.Value + rightPalmPosition.Value) * .5f,
-                    delta.sqrMagnitude > .01f ? Quaternion.LookRotation(delta, Vector3.up) : Quaternion.identity);
-            }
-            else handSpan.SetActive(false);
-            if (IsServer && (leftPalmActive.Value || rightPalmActive.Value))
-            {
-                Physics.SyncTransforms();
-                if (support != null && support.gameObject.activeSelf && pcPlayer != null)
-                {
-                    Vector3 movement = support.transform.position - previousSupportPosition;
-                    if (movement.sqrMagnitude > .000001f && movement.sqrMagnitude < 1f)
-                        pcPlayer.GetComponent<CharacterController>().Move(movement);
-                }
-            }
-        }
-
-        private Collider FindPcSupport()
-        {
-            if (pcPlayer == null) return null;
-            var motor = pcPlayer.GetComponent<CharacterController>();
-            if (motor == null || !motor.enabled) return null;
-            Vector3 feet = pcPlayer.transform.TransformPoint(motor.center - Vector3.up * (motor.height * .5f));
-            if (!Physics.Raycast(feet + Vector3.up * .15f, Vector3.down, out var hit, .35f,
-                    ~0, QueryTriggerInteraction.Ignore)) return null;
-            return hit.collider == leftPalmCollider || hit.collider == rightPalmCollider ||
-                hit.collider == handSpanCollider ? hit.collider : null;
-        }
-
-        private static void SetPlatform(GameObject platform, bool active, Vector3 position, Quaternion rotation)
-        {
-            if (active) platform.transform.SetPositionAndRotation(position, rotation);
-            if (platform.activeSelf != active) platform.SetActive(active);
-        }
-
-        private void SendPalmTracking()
-        {
-            if (Time.time < nextHandSendTime) return;
-            nextHandSendTime = Time.time + .05f;
-            Vector3 leftPosition = Vector3.zero, rightPosition = Vector3.zero;
-            bool leftTracked = TryProjectPalm(true, out leftPosition, out bool leftPinching);
-            bool rightTracked = TryProjectPalm(false, out rightPosition, out bool rightPinching);
-            UpdatePalmsRpc(leftTracked ? leftPosition : Vector3.zero, leftTracked, leftTracked && !leftPinching,
-                rightTracked ? rightPosition : Vector3.zero, rightTracked, rightTracked && !rightPinching);
-        }
-
-        private void SendFingerTracking()
-        {
-            if (Time.time < nextFingerSendTime) return;
-            nextFingerSendTime = Time.time + .067f;
-            if (TryProjectPalm(true, out _, out _) &&
-                TryReadFingerJoints(true, leftFingerOffsets, out Quaternion leftRotation))
-                UpdateFingerJointsRpc(true, leftRotation, leftFingerOffsets);
-            if (TryProjectPalm(false, out _, out _) &&
-                TryReadFingerJoints(false, rightFingerOffsets, out Quaternion rightRotation))
-                UpdateFingerJointsRpc(false, rightRotation, rightFingerOffsets);
-        }
-
-        private bool TryReadFingerJoints(bool left, Vector3[] offsets, out Quaternion rotation)
-        {
-            rotation = Quaternion.identity;
-            if (!QuestHandInput.TryGetTrackedHand(left, out XRHand hand) ||
-                !hand.GetJoint(XRHandJointID.Palm).TryGetPose(out Pose palm)) return false;
-            Quaternion fromPalm = Quaternion.Inverse(palm.rotation);
-            for (int finger = 0; finger < 5; finger++)
-                for (int joint = 0; joint < 4; joint++)
-                {
-                    if (!hand.GetJoint(FingerJoints[finger, joint]).TryGetPose(out Pose pose)) return false;
-                    offsets[finger * 4 + joint] =
-                        fromPalm * (pose.position - palm.position) * FingerVisualScale;
-                }
-            rotation = questRig.rotation * palm.rotation;
-            return true;
-        }
-
-        [Rpc(SendTo.Server)]
-        private void UpdateFingerJointsRpc(bool left, Quaternion rotation, Vector3[] offsets,
-            RpcParams rpcParams = default)
-        {
-            if (!IsServer || rpcParams.Receive.SenderClientId == NetworkManager.ServerClientId ||
-                NetworkManager.ConnectedClientsIds.Count != 2 || offsets == null || offsets.Length != 20 ||
-                !NetworkManager.ConnectedClients.TryGetValue(rpcParams.Receive.SenderClientId, out var client) ||
-                client.PlayerObject == null ||
-                client.PlayerObject.GetComponent<CoopPlayer>()?.Role != CoopPlayer.PlayerRole.VR ||
-                !ValidFingerPose(rotation, offsets)) return;
-            float lastTime = left ? lastLeftFingerTime : lastRightFingerTime;
-            if (Time.time - lastTime < .035f) return;
-            if (left)
-            {
-                System.Array.Copy(offsets, leftFingerOffsets, 20);
-                leftFingerRotation = rotation.normalized;
-                leftFingerPoseValid = true;
-                lastLeftFingerTime = Time.time;
-            }
-            else
-            {
-                System.Array.Copy(offsets, rightFingerOffsets, 20);
-                rightFingerRotation = rotation.normalized;
-                rightFingerPoseValid = true;
-                lastRightFingerTime = Time.time;
-            }
-        }
-
-        private static bool ValidFingerPose(Quaternion rotation, Vector3[] offsets)
-        {
-            if (!Finite(rotation.x) || !Finite(rotation.y) ||
-                !Finite(rotation.z) || !Finite(rotation.w) ||
-                Mathf.Abs(Quaternion.Dot(rotation, rotation) - 1f) > .2f) return false;
-            for (int finger = 0; finger < 5; finger++)
-                for (int joint = 0; joint < 4; joint++)
-                {
-                    Vector3 position = offsets[finger * 4 + joint];
-                    if (!Finite(position.x) || !Finite(position.y) ||
-                        !Finite(position.z) || position.sqrMagnitude > 2.25f) return false;
-                    if (joint > 0 &&
-                        Vector3.Distance(position, offsets[finger * 4 + joint - 1]) > .65f) return false;
-                }
-            return true;
-        }
-
-        private static bool Finite(float value) => !float.IsNaN(value) && !float.IsInfinity(value);
-
-        private bool TryProjectPalm(bool left, out Vector3 position, out bool pinching)
-        {
-            position = Vector3.zero;
-            pinching = false;
-            if (!QuestHandInput.TryGetPalm(left, out Pose palm, out pinching)) return false;
-            var worldPalm = questRig.TransformPoint(palm.position);
-            if (Vector3.Distance(worldPalm, questCamera.transform.position) > 1.5f) return false;
-            if (currentSection != null && currentSection.HandTarget != null)
-            {
-                var target = currentSection.HandTarget;
-                Vector3 handOffset = palm.position - questCamera.transform.localPosition;
-                Vector3 right = Vector3.ProjectOnPlane(target.right, Vector3.up).normalized;
-                Vector3 forward = Vector3.ProjectOnPlane(target.forward, Vector3.up).normalized;
-                var halfSize = currentSection.HandAreaHalfSize;
-                float scale = Mathf.Max(.1f, currentSection.HandMotionScale);
-                position = target.position +
-                    right * Mathf.Clamp(handOffset.x * scale, -halfSize.x, halfSize.x) +
-                    forward * Mathf.Clamp(handOffset.z * scale, -halfSize.y, halfSize.y);
-                return true;
-            }
-            position = new Vector3(
-                Mathf.Clamp((9.5f - worldPalm.x) * 2f, -1.2f, 1.2f),
-                .375f,
-                Mathf.Clamp(5.5f + (worldPalm.z - 5.5f) * 4f, 3.3f, 7.7f));
-            return true;
-        }
-
-        [Rpc(SendTo.Server)]
-        private void UpdatePalmsRpc(Vector3 left, bool leftTracked, bool leftSupport,
-            Vector3 right, bool rightTracked, bool rightSupport, RpcParams rpcParams = default)
-        {
-            if (!IsServer || rpcParams.Receive.SenderClientId == NetworkManager.ServerClientId) return;
-            if ((leftTracked && !ValidPalmPosition(left)) || (rightTracked && !ValidPalmPosition(right)) ||
-                (leftSupport && !leftTracked) || (rightSupport && !rightTracked)) return;
-            float now = Time.time;
-            float maxStep = 20f * Mathf.Clamp(now - lastHandUpdateTime, 0f, .12f);
-            if (leftTracked)
-                leftPalmPosition.Value = leftHandVisible.Value ? Vector3.MoveTowards(leftPalmPosition.Value, left, maxStep) : left;
-            if (rightTracked)
-                rightPalmPosition.Value = rightHandVisible.Value ? Vector3.MoveTowards(rightPalmPosition.Value, right, maxStep) : right;
-            leftPalmActive.Value = leftSupport;
-            rightPalmActive.Value = rightSupport;
-            leftHandVisible.Value = leftTracked;
-            rightHandVisible.Value = rightTracked;
-            lastHandUpdateTime = now;
-        }
-
-        private bool ValidPalmPosition(Vector3 position)
-        {
-            if (float.IsNaN(position.x) || float.IsInfinity(position.x) ||
-                float.IsNaN(position.y) || float.IsInfinity(position.y) ||
-                float.IsNaN(position.z) || float.IsInfinity(position.z)) return false;
-            if (currentSection != null && currentSection.HandTarget != null)
-            {
-                var target = currentSection.HandTarget;
-                Vector3 delta = position - target.position;
-                Vector3 right = Vector3.ProjectOnPlane(target.right, Vector3.up).normalized;
-                Vector3 forward = Vector3.ProjectOnPlane(target.forward, Vector3.up).normalized;
-                var halfSize = currentSection.HandAreaHalfSize;
-                return Mathf.Abs(delta.y) < .01f &&
-                       Mathf.Abs(Vector3.Dot(delta, right)) <= halfSize.x + .01f &&
-                       Mathf.Abs(Vector3.Dot(delta, forward)) <= halfSize.y + .01f;
-            }
-            return
-                position.x >= -1.2f && position.x <= 1.2f &&
-                position.z >= 3.3f && position.z <= 7.7f &&
-                Mathf.Abs(position.y - .375f) < .001f;
-        }
-
-        private LineRenderer CreateHandRay(string name)
-        {
-            var ray = new GameObject(name).AddComponent<LineRenderer>();
-            ray.useWorldSpace = true;
-            ray.positionCount = 2;
-            ray.startWidth = .018f;
-            ray.endWidth = .008f;
-            ray.sharedMaterial = handRayMaterial;
-            ray.enabled = false;
-            return ray;
-        }
-
-        private void DriveHand(bool left, ref bool grabbing, LineRenderer handRay)
-        {
-            if (!QuestHandInput.TryGetAim(left, out Pose aim, out bool pinching))
-            {
-                grabbing = false;
-                if (handRay != null) handRay.enabled = false;
-                return;
-            }
-
-            var origin = questRig.TransformPoint(aim.position);
-            var direction = questRig.rotation * aim.rotation * Vector3.forward;
-            var ray = new Ray(origin, direction);
-            bool hitSomething = Physics.Raycast(ray, out var hit, 12f);
-            if (handRay != null)
-            {
-                handRay.SetPosition(0, origin);
-                handRay.SetPosition(1, hitSomething ? hit.point : ray.GetPoint(12f));
-                handRay.enabled = true;
-            }
-            if (!pinching) { grabbing = false; return; }
-            if (!grabbing)
-            {
-                if (!hitSomething || hit.collider != grabHandle) return;
-                grabbing = true;
-            }
-            var plane = new Plane(Vector3.up, new Vector3(0f, bridgeY, 0f));
-            if (plane.Raycast(ray, out float distance) && distance > 0f && distance < 12f)
-                MoveBridgeRpc(Mathf.Clamp(ray.GetPoint(distance).x, connectedX, parkedX));
-        }
-
-        [Rpc(SendTo.Server)]
-        private void MoveBridgeRpc(float requestedX, RpcParams rpcParams = default)
-        {
-            if (!IsServer || completed.Value || rpcParams.Receive.SenderClientId == NetworkManager.ServerClientId) return;
-            if (float.IsNaN(requestedX) || float.IsInfinity(requestedX) || requestedX < connectedX || requestedX > parkedX) return;
-            float now = Time.time;
-            bridgeX.Value = Mathf.MoveTowards(bridgeX.Value, requestedX, 5f * Mathf.Clamp(now - lastMoveTime, 0f, .1f));
-            lastMoveTime = now;
-        }
-
-        public void TryFinish(Collider other)
+        public void TryFinish(Collider other, Collider landing = null)
         {
             if (!IsServer || completed.Value) return;
-            var player = other.GetComponentInParent<Semicolon.Core.CoopPlayer>();
-            if (player != null && player.IsSpawned && player.Role == Semicolon.Core.CoopPlayer.PlayerRole.PC)
-                completed.Value = true;
+            var player = other.GetComponentInParent<CoopPlayer>();
+            if (player == null || !player.IsSpawned || player.Role != CoopPlayer.PlayerRole.PC) return;
+            if (landing != null)
+            {
+                var motor = player.GetComponent<CharacterController>();
+                Vector3 feet = player.transform.TransformPoint(motor.center - Vector3.up * motor.height * .5f);
+                if (!player.IsGrounded || !Physics.Raycast(feet + Vector3.up * .2f, Vector3.down, out var hit, .6f,
+                        Physics.DefaultRaycastLayers, QueryTriggerInteraction.Ignore) || hit.collider != landing) return;
+            }
+            completed.Value = true;
         }
 
         private void OnGUI()
         {
-            if (!IsSpawned) return;
-            var message = completed.Value ? "Jump Map complete!" :
-                IsServer ? "Reach the goal using the bridge or your partner's hands." :
-                "Open both hands to make a path. Aim and pinch to move the bridge.";
-            GUI.Label(new Rect(20, 20, 700, 32), message);
+            if (!IsSpawned || !IsServer) return;
+            GUI.Label(new Rect(20, 20, 700, 32), completed.Value ? "Jump Map complete!" :
+                "WASD / Space / Shift  -  Walk across your partner's hands.");
         }
     }
 }

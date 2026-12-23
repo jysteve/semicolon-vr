@@ -13,7 +13,7 @@ namespace Semicolon.Games.Puzzle
         public bool IsOpen => travel>=1;
         public bool IsClosed => travel<=0;
         public string Prompt {get;private set;}
-        public const float Plane=32;
+        public const float Plane=48;
         void Panel(Transform parent, Vector3 p, Vector3 size, string color, bool solid=false, float roll=0)
         {
             var go=GameObject.CreatePrimitive(PrimitiveType.Cube);
@@ -25,8 +25,8 @@ namespace Semicolon.Games.Puzzle
             if(!paints.TryGetValue(color,out var mat))
             {
                 ColorUtility.TryParseHtmlString("#"+color,out var c);
-                mat=new Material(Resources.Load<Material>("QuestPanelBase"));
-                mat.SetColor("_BaseColor",c);
+                mat=new Material(Resources.Load<Shader>("TransitHull"));
+                mat.SetVector("_GearTint",QualitySettings.activeColorSpace==ColorSpace.Linear?c.linear:c);
                 paints[color]=mat;
             }
             go.GetComponent<Renderer>().sharedMaterial=mat;

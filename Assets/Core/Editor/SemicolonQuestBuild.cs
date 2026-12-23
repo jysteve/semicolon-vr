@@ -42,6 +42,9 @@ namespace Semicolon.Core.Editor
 
         private static void BuildTo(string outputPath)
         {
+            // Refresh the Quest hand/controller features before packaging; switching
+            // branches or profiles must not silently disable them in a later APK.
+            TemplateBuilder.ConfigureAndroidOpenXR();
             string output = Path.GetFullPath(outputPath);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var scenes = Array.ConvertAll(EditorBuildSettings.scenes, scene => scene.path);

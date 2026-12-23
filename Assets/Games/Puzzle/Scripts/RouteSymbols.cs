@@ -10,7 +10,7 @@ namespace Semicolon.Games.Puzzle
         public static int Kind(PuzzleManager game,int cell,bool reveal)
         {
             if(cell==game.Cell.Value)return 1;
-            if(cell==2)return 2;
+            if(cell==game.Destination)return 2;
             return reveal && game.Blocked(cell)?3:0;
         }
         public static Rect UV(int kind)=>new((kind+.01f)/4,.01f,.98f/4,.98f);
@@ -36,7 +36,9 @@ namespace Semicolon.Games.Puzzle
                         if(k==1)
                         {
                             if(Mathf.Max(a,b)<.78f)color=PuzzleStyle.Panel;
-                            if(v>.56f-a*2 && v<.56f-a*2+.13f && a<.49f || (v<.59f-2*a && v>-.22f-a*.52f))color=tint;
+                            float r2=u*u+v*v;
+                            if(r2<.34f && r2>.13f)color=tint;
+                            if(r2<.029f)color=PuzzleStyle.Cream;
                         }
                         if(k==2 && ((u>-.41f && u<-.28f && b<.58f) ||
                           (u>=-.28f && u<.56f && Mathf.Abs(v-.29f)<(.56f-u)*.35f)))color=PuzzleStyle.Panel;

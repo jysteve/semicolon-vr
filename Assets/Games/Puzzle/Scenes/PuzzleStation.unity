@@ -156,14 +156,14 @@ MonoBehaviour:
   - {fileID: 11400000, guid: 2a4b071c4772841f9a25ac6d6b9a276c, type: 2}
   - {fileID: 11400000, guid: a2e7dfde7483945aba752f7ce7fd889e, type: 2}
   sectorCodes:
-  - A-1
-  - B-2
-  - C-3
-  - D-4
+  - A-7
+  - C-7
+  - D-3
+  - A-3
   gameState: {fileID: 816970001}
-  solvesToWin: 3
+  solvesToWin: 5
   maxMistakes: 3
-  roundSeconds: 50
+  roundSeconds: 120
   requireTwoPlayers: 1
   allowHostDebugInput: 0
 --- !u!4 &31771291
