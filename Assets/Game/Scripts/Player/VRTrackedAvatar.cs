@@ -1,5 +1,6 @@
 ﻿using UnityEngine;
 using UnityEngine.XR;
+using Semicolon.Games.BattleArena;
 
 /// <summary>
 /// A lightweight VR avatar whose head and hands follow Unity XR devices.
@@ -25,6 +26,12 @@ public sealed class VRTrackedAvatar : MonoBehaviour
     private void Awake()
     {
         EnsureVisuals();
+        foreach (string id in new[]{"Head","LeftHand","RightHand","Body"})
+        {
+            var old=transform.Find(id)?.GetComponent<Renderer>();
+            if(old) old.enabled=false;
+        }
+        ArenaCharacterFactory.BuildVr(transform);
     }
 
     private void Update()
@@ -94,6 +101,7 @@ public sealed class VRTrackedAvatar : MonoBehaviour
         SetPreviewColor(leftHand, new Color(0.25f, 0.8f, 1f));
         SetPreviewColor(rightHand, new Color(1f, 0.55f, 0.2f));
         SetPreviewColor(body, new Color(0.2f, 0.45f, 0.8f));
+
     }
 
     private Transform EnsureSphere(string objectName, Vector3 localPosition, Vector3 localScale)

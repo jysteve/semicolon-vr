@@ -2,6 +2,7 @@ using UnityEditor;
 using UnityEditor.SceneManagement;
 using UnityEngine;
 using UnityEngine.SceneManagement;
+using Unity.Netcode;
 
 namespace Semicolon.Games.BattleArena.EditorTools
 {
@@ -23,6 +24,9 @@ namespace Semicolon.Games.BattleArena.EditorTools
             if (old != null) Undo.DestroyObjectImmediate(old);
             var root = new GameObject(RootName);
             Undo.RegisterCreatedObjectUndo(root, "Build Battle Arena");
+            root.AddComponent<NetworkObject>();
+            root.AddComponent<BattleArenaNetworkSession>();
+            root.AddComponent<BattleArenaAudio>();
 
             Material floor = MakeMaterial("Arena Floor", new Color(.92f, .95f, .94f), .18f, .62f);
             Material tile = MakeMaterial("Arena Tile Seams", new Color(.37f, .47f, .48f), .05f, .35f);
@@ -37,6 +41,7 @@ namespace Semicolon.Games.BattleArena.EditorTools
             AddFloorGrid(root.transform, tile, teal);
             AddInvisibleBounds(root.transform);
             AddPerimeterArchitecture(root.transform, white, whiteBright, teal, tealLight);
+            AddNeonArenaSigns(root.transform, tealLight);
             AddFloatingSculptures(root.transform, whiteBright, white, teal, tealLight);
 
             // Waist-high cover is mirrored around the center and leaves a broad firing lane.
@@ -98,6 +103,8 @@ namespace Semicolon.Games.BattleArena.EditorTools
             SetPosition("VRSpawnPoint", new Vector3(14f, 1f, 0f));
             SetPosition("VRPlayer", new Vector3(14f, 0f, 0f));
             SetPCControllerSettings();
+            GameObject vrPlayer = GameObject.Find("VRPlayer");
+            if (vrPlayer != null && vrPlayer.GetComponent<VRHealth>() == null) vrPlayer.AddComponent<VRHealth>();
             root.AddComponent<BattleArenaHud>();
 
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
@@ -236,6 +243,23 @@ namespace Semicolon.Games.BattleArena.EditorTools
             }
         }
 
+        private static void AddNeonArenaSigns(Transform root, Material neon)
+        {
+            float[] xPositions = { -10f, 0f, 10f };
+            for (int i = 0; i < xPositions.Length; i++)
+            {
+                float x = xPositions[i];
+                Box(root, "Neon Sign Backplate " + i, new Vector3(x, 4.05f, 11.25f), new Vector3(2.7f, 2.2f, .16f), neon, false);
+                Box(root, "Neon Sign Top " + i, new Vector3(x, 5.18f, 11.12f), new Vector3(2.85f, .06f, .06f), neon, false);
+                Box(root, "Neon Sign Bottom " + i, new Vector3(x, 2.92f, 11.12f), new Vector3(2.85f, .06f, .06f), neon, false);
+                Box(root, "Neon Sign Left " + i, new Vector3(x - 1.4f, 4.05f, 11.12f), new Vector3(.06f, 2.25f, .06f), neon, false);
+                Box(root, "Neon Sign Right " + i, new Vector3(x + 1.4f, 4.05f, 11.12f), new Vector3(.06f, 2.25f, .06f), neon, false);
+                Box(root, "Neon Sign Glyph A " + i, new Vector3(x - .48f, 4.05f, 11.08f), new Vector3(.12f, 1.3f, .08f), neon, false, new Vector3(0f, 0f, 18f));
+                Box(root, "Neon Sign Glyph B " + i, new Vector3(x + .48f, 4.05f, 11.08f), new Vector3(.12f, 1.3f, .08f), neon, false, new Vector3(0f, 0f, -18f));
+                Box(root, "Neon Sign Crossbar " + i, new Vector3(x, 4.05f, 11.07f), new Vector3(1.05f, .1f, .08f), neon, false);
+            }
+        }
+
         private static void Sphere(Transform parent, string name, Vector3 position, float size, Material material)
         {
             GameObject item = GameObject.CreatePrimitive(PrimitiveType.Sphere);
@@ -317,6 +341,7 @@ namespace Semicolon.Games.BattleArena.EditorTools
             serialized.FindProperty("crouchMoveSpeed").floatValue = 3f;
             serialized.FindProperty("crouchHeight").floatValue = 1.2f;
             serialized.FindProperty("crouchCameraHeight").floatValue = 1.05f;
+            serialized.FindProperty("dashCooldown").floatValue = 3f;
             serialized.ApplyModifiedPropertiesWithoutUndo();
         }
     }

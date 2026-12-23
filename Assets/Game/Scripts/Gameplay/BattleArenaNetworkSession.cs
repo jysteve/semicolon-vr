@@ -1,0 +1,366 @@
+using System.Collections.Generic;
+using Unity.Netcode;
+using UnityEngine;
+
+/// <summary>Host-authoritative position, health and projectile bridge for the static BattleArena scene actors.</summary>
+public sealed class BattleArenaNetworkSession : NetworkBehaviour
+{
+    private readonly NetworkVariable<Vector3> pcPosition = new();
+    private readonly NetworkVariable<Quaternion> pcRotation = new();
+    private readonly NetworkVariable<Vector3> vrPosition = new();
+    private readonly NetworkVariable<Quaternion> vrRotation = new();
+    private readonly NetworkVariable<Vector3> vrHeadPosition = new();
+    private readonly NetworkVariable<Quaternion> vrHeadRotation = new();
+    private readonly NetworkVariable<Vector3> vrLeftHandPosition = new();
+    private readonly NetworkVariable<Quaternion> vrLeftHandRotation = new();
+    private readonly NetworkVariable<Vector3> vrRightHandPosition = new();
+    private readonly NetworkVariable<Quaternion> vrRightHandRotation = new();
+    private readonly NetworkVariable<float> pcHealthState = new();
+    private readonly NetworkVariable<float> pcMaxHealthState = new();
+    private readonly NetworkVariable<float> vrHealthState = new();
+    private readonly NetworkVariable<int> pcRoundWins = new();
+    private readonly NetworkVariable<int> vrRoundWins = new();
+    private readonly NetworkVariable<int> selectedItem = new(-1);
+    private readonly NetworkVariable<int> offerA = new(-1);
+    private readonly NetworkVariable<int> offerB = new(-1);
+    private readonly NetworkVariable<int> offerC = new(-1);
+    private PCPlayerController pcController;
+    private VRCombatTester vrCombat;
+    private PCHealth pcHealth;
+    private VRHealth vrHealth;
+    private BattleArenaAudio audioEffects;
+    private Transform pcPlayer;
+    private Transform vrPlayer;
+    private Transform vrHead;
+    private Transform vrLeftHand;
+    private Transform vrRightHand;
+    private VRTrackedAvatar trackedAvatar;
+    private float poseSendAt;
+    private float nextServerShotAt;
+    private bool roundScored;
+    public const float RoundDuration = 120f;
+    private readonly NetworkVariable<float> roundSeconds = new(RoundDuration);
+    private float serverRoundSeconds = RoundDuration;
+    public float RoundSecondsRemaining => roundSeconds.Value;
+    private readonly List<ServerProjectile> projectiles = new List<ServerProjectile>();
+    private readonly Dictionary<ulong, VisualProjectile> visualProjectiles = new Dictionary<ulong, VisualProjectile>();
+    private ulong nextProjectileId = 1;
+    private struct ServerProjectile { public ulong id; public Vector3 position, velocity; public bool thrown; public float born; public ServerProjectile(ulong id, Vector3 p, Vector3 v, float born, bool thrown) { this.thrown = thrown; this.id = id; position = p; velocity = v; this.born = born; } }
+    private struct VisualProjectile { public GameObject view; public Vector3 velocity; public float born; public bool thrown; }
+    public string WarningDirection { get; private set; }
+
+    public bool IsNetworkLive => IsSpawned && NetworkManager.Singleton != null && NetworkManager.Singleton.IsListening;
+    public int PcRoundWins => pcRoundWins.Value;
+    public int VrRoundWins => vrRoundWins.Value;
+    public BattleItemId? LastSelectedItem => selectedItem.Value < 0 ? null : (BattleItemId)selectedItem.Value;
+    public int[] CurrentOffer => new[] { offerA.Value, offerB.Value, offerC.Value };
+
+    public override void OnNetworkSpawn()
+    {
+        pcPlayer = GameObject.Find("PCPlayer")?.transform;
+        vrPlayer = GameObject.Find("VRPlayer")?.transform;
+        pcController = pcPlayer != null ? pcPlayer.GetComponent<PCPlayerController>() : null;
+        pcHealth = pcPlayer != null ? pcPlayer.GetComponent<PCHealth>() : null;
+        vrCombat = vrPlayer != null ? vrPlayer.GetComponent<VRCombatTester>() : null;
+        vrHealth = vrPlayer != null ? vrPlayer.GetComponent<VRHealth>() : null;
+        audioEffects = FindAnyObjectByType<BattleArenaAudio>();
+        vrHead = vrPlayer != null ? vrPlayer.Find("Head") : null;
+        vrLeftHand = vrPlayer != null ? vrPlayer.Find("LeftHand") : null;
+        vrRightHand = vrPlayer != null ? vrPlayer.Find("RightHand") : null;
+        trackedAvatar = vrPlayer != null ? vrPlayer.GetComponent<VRTrackedAvatar>() : null;
+        if (IsServer)
+        {
+            serverRoundSeconds = RoundDuration;
+            roundSeconds.Value = RoundDuration;
+            if (pcPlayer != null) { pcPosition.Value = pcPlayer.position; pcRotation.Value = pcPlayer.rotation; }
+            if (vrPlayer != null) { vrPosition.Value = vrPlayer.position; vrRotation.Value = vrPlayer.rotation; }
+            CaptureTrackedPoses();
+            if (pcHealth != null) pcHealthState.Value = pcHealth.CurrentHealth;
+            if (pcHealth != null) pcMaxHealthState.Value = pcHealth.MaxHealth;
+            if (vrHealth != null) vrHealthState.Value = vrHealth.CurrentHealth;
+            if (vrCombat != null) vrCombat.SetRoundControlEnabled(false);
+            if (trackedAvatar != null) trackedAvatar.enabled = false;
+        }
+        else if (pcController != null) pcController.SetRoundControlEnabled(false);
+    }
+
+    private void Update()
+    {
+        if (!IsNetworkLive || pcPlayer == null || vrPlayer == null) return;
+        UpdateProjectileVisuals();
+        if (IsServer)
+        {
+            if (roundScored && pcHealth != null && vrHealth != null && pcHealth.CurrentHealth > 0f && vrHealth.CurrentHealth > 0f)
+            {
+                roundScored = false;
+                serverRoundSeconds = RoundDuration;
+            }
+            if (!roundScored && pcHealth != null && vrHealth != null && pcHealth.CurrentHealth > 0f && vrHealth.CurrentHealth > 0f)
+            {
+                serverRoundSeconds = Mathf.Max(0f, serverRoundSeconds - Time.deltaTime);
+                roundSeconds.Value = Mathf.Ceil(serverRoundSeconds * 10f) / 10f;
+                if (serverRoundSeconds <= 0f) vrHealth.DefeatByTimeout();
+            }
+            if (Time.time >= poseSendAt)
+            {
+                poseSendAt = Time.time + 1f / 20f;
+                pcPosition.Value = pcPlayer.position; pcRotation.Value = pcPlayer.rotation;
+                vrPosition.Value = vrPlayer.position; vrRotation.Value = vrPlayer.rotation;
+                CaptureTrackedPoses();
+            }
+            if (pcHealth != null && Mathf.Abs(pcHealthState.Value - pcHealth.CurrentHealth) > .01f) pcHealthState.Value = pcHealth.CurrentHealth;
+            if (pcHealth != null && Mathf.Abs(pcMaxHealthState.Value - pcHealth.MaxHealth) > .01f) pcMaxHealthState.Value = pcHealth.MaxHealth;
+            if (vrHealth != null && Mathf.Abs(vrHealthState.Value - vrHealth.CurrentHealth) > .01f) vrHealthState.Value = vrHealth.CurrentHealth;
+            if (pcHealth != null && vrHealth != null && pcHealth.CurrentHealth > 0f && vrHealth.CurrentHealth > 0f)
+                SimulateServerProjectiles();
+            else
+                for (int i = projectiles.Count - 1; i >= 0; i--) RemoveServerProjectile(i, projectiles[i].id);
+            if (!roundScored && pcHealth != null && vrHealth != null && (pcHealth.CurrentHealth <= 0f || vrHealth.CurrentHealth <= 0f))
+            {
+                roundScored = true;
+                if (pcHealth.CurrentHealth > 0f) pcRoundWins.Value++; else vrRoundWins.Value++;
+            }
+        }
+        else
+        {
+            pcPlayer.SetPositionAndRotation(Vector3.Lerp(pcPlayer.position, pcPosition.Value, Time.deltaTime * 15f), Quaternion.Slerp(pcPlayer.rotation, pcRotation.Value, Time.deltaTime * 15f));
+            if (Time.time >= poseSendAt)
+            {
+                poseSendAt = Time.time + 1f / 20f;
+                SubmitVrPoseRpc(vrPlayer.position, vrPlayer.rotation,
+                    vrHead != null ? vrHead.localPosition : Vector3.zero, vrHead != null ? vrHead.localRotation : Quaternion.identity,
+                    vrLeftHand != null ? vrLeftHand.localPosition : Vector3.zero, vrLeftHand != null ? vrLeftHand.localRotation : Quaternion.identity,
+                    vrRightHand != null ? vrRightHand.localPosition : Vector3.zero, vrRightHand != null ? vrRightHand.localRotation : Quaternion.identity);
+            }
+            if (pcHealth != null) { pcHealth.SetReplicatedMaxHealth(pcMaxHealthState.Value); pcHealth.SetReplicatedHealth(pcHealthState.Value); }
+            if (vrHealth != null) vrHealth.SetReplicatedHealth(vrHealthState.Value);
+            ApplyTrackedPoses();
+        }
+    }
+
+    public void RequestProjectile(Vector3 direction, float ignoredDamage, float ignoredSpeed, float ignoredRadius, bool fast, bool thrown = false)
+    {
+        if (IsNetworkLive && !IsServer) FireProjectileRpc(direction.normalized, fast, thrown);
+    }
+
+    public void ReportSelectedItem(BattleItemId item)
+    {
+        if (!IsNetworkLive) return;
+        if (IsServer)
+        {
+            if (selectedItem.Value >= 0 || !OfferContains((int)item)) return;
+            selectedItem.Value = (int)item;
+            if (IsVrItem(item)) vrCombat?.ApplyItem(item);
+        }
+        else SubmitSelectedItemRpc((int)item);
+    }
+
+    public void ClearSelectedItem()
+    {
+        if (IsServer && IsNetworkLive) { selectedItem.Value = -1; offerA.Value = offerB.Value = offerC.Value = -1; }
+    }
+
+    public void PublishItemOffer(IReadOnlyList<int> ids)
+    {
+        if (!IsServer || !IsNetworkLive || ids == null || ids.Count != 3) return;
+        offerA.Value = ids[0]; offerB.Value = ids[1]; offerC.Value = ids[2];
+    }
+
+    private static bool IsVrItem(BattleItemId item) => (int)item >= (int)BattleItemId.VrPressureLauncher;
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    private void SubmitSelectedItemRpc(int itemValue, RpcParams rpc = default)
+    {
+        if (rpc.Receive.SenderClientId == NetworkManager.ServerClientId || itemValue < 0 || itemValue >= System.Enum.GetValues(typeof(BattleItemId)).Length) return;
+        BattleItemId item = (BattleItemId)itemValue;
+        if (!IsVrItem(item) || selectedItem.Value >= 0 || !OfferContains(itemValue) || vrHealth == null || vrHealth.CurrentHealth > 0f) return;
+        selectedItem.Value = itemValue;
+        vrCombat?.ApplyItem(item);
+    }
+
+    private bool OfferContains(int itemValue) => itemValue == offerA.Value || itemValue == offerB.Value || itemValue == offerC.Value;
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    private void SubmitVrPoseRpc(Vector3 position, Quaternion rotation, Vector3 headLocalPosition, Quaternion headLocalRotation,
+        Vector3 leftLocalPosition, Quaternion leftLocalRotation, Vector3 rightLocalPosition, Quaternion rightLocalRotation, RpcParams rpc = default)
+    {
+        if (rpc.Receive.SenderClientId == NetworkManager.ServerClientId || vrPlayer == null) return;
+        if (Mathf.Abs(position.x) > 18.2f || Mathf.Abs(position.z) > 13.2f || position.y < -1f || position.y > 5f)
+        { vrHealth?.DefeatByLeavingArena(); return; }
+        if (Vector3.Distance(vrPlayer.position, position) > 1.5f) return;
+        if (headLocalPosition.magnitude > 2.5f || leftLocalPosition.magnitude > 2.5f || rightLocalPosition.magnitude > 2.5f) return;
+        vrPlayer.SetPositionAndRotation(position, rotation);
+        if (vrHead != null) vrHead.SetLocalPositionAndRotation(headLocalPosition, headLocalRotation);
+        if (vrLeftHand != null) vrLeftHand.SetLocalPositionAndRotation(leftLocalPosition, leftLocalRotation);
+        if (vrRightHand != null) vrRightHand.SetLocalPositionAndRotation(rightLocalPosition, rightLocalRotation);
+    }
+
+    private void CaptureTrackedPoses()
+    {
+        if (vrHead != null) { vrHeadPosition.Value = vrHead.position; vrHeadRotation.Value = vrHead.rotation; }
+        if (vrLeftHand != null) { vrLeftHandPosition.Value = vrLeftHand.position; vrLeftHandRotation.Value = vrLeftHand.rotation; }
+        if (vrRightHand != null) { vrRightHandPosition.Value = vrRightHand.position; vrRightHandRotation.Value = vrRightHand.rotation; }
+    }
+
+    private void ApplyTrackedPoses()
+    {
+        if (vrHead != null) vrHead.SetPositionAndRotation(Vector3.Lerp(vrHead.position, vrHeadPosition.Value, Time.deltaTime * 18f), Quaternion.Slerp(vrHead.rotation, vrHeadRotation.Value, Time.deltaTime * 18f));
+        if (vrLeftHand != null) vrLeftHand.SetPositionAndRotation(Vector3.Lerp(vrLeftHand.position, vrLeftHandPosition.Value, Time.deltaTime * 18f), Quaternion.Slerp(vrLeftHand.rotation, vrLeftHandRotation.Value, Time.deltaTime * 18f));
+        if (vrRightHand != null) vrRightHand.SetPositionAndRotation(Vector3.Lerp(vrRightHand.position, vrRightHandPosition.Value, Time.deltaTime * 18f), Quaternion.Slerp(vrRightHand.rotation, vrRightHandRotation.Value, Time.deltaTime * 18f));
+    }
+
+    [Rpc(SendTo.Server, InvokePermission = RpcInvokePermission.Everyone)]
+    private void FireProjectileRpc(Vector3 direction, bool fast, bool thrown, RpcParams rpc = default)
+    {
+        if (rpc.Receive.SenderClientId == NetworkManager.ServerClientId || vrPlayer == null || pcHealth == null || vrHealth == null) return;
+        if (pcHealth.CurrentHealth <= 0f || vrHealth.CurrentHealth <= 0f) return;
+        // Fast trigger affects only the base attack interval; item cooldown penalties remain additive.
+        float cadence = vrCombat != null
+            ? vrCombat.NetworkBaseAttackCooldown / (fast ? 1.5f : 1f) + vrCombat.NetworkCooldownPenalty
+            : .5f / (fast ? 1.5f : 1f);
+        if (Time.time < nextServerShotAt || direction.sqrMagnitude < .8f || direction.sqrMagnitude > 1.2f) return;
+        nextServerShotAt = Time.time + cadence / (thrown ? .9f : 1f);
+        Vector3 origin = vrPlayer.position + Vector3.up * 1.25f + direction.normalized * .6f;
+        ulong projectileId = nextProjectileId++;
+        Vector3 velocity = direction.normalized * (vrCombat != null ? vrCombat.NetworkProjectileSpeed : 15.6f);
+        projectiles.Add(new ServerProjectile(projectileId, origin, velocity, Time.time, thrown));
+        SpawnProjectileVisualRpc(projectileId, origin, velocity, vrCombat != null ? vrCombat.NetworkProjectileRadius : VRCombatTester.BaseRadius, thrown);
+        BroadcastSoundRpc(0, origin);
+    }
+
+    private void SimulateServerProjectiles()
+    {
+        WarningDirection = "";
+        for (int i = projectiles.Count - 1; i >= 0; i--)
+        {
+            ServerProjectile projectile = projectiles[i];
+            if (projectile.thrown) projectile.velocity += Physics.gravity * Time.deltaTime;
+            if (vrCombat != null && vrCombat.NetworkGuidanceEnabled && Vector3.Distance(projectile.position, pcPlayer.position + Vector3.up) <= VRCombatTester.GuidanceRange)
+            {
+                Vector3 aim = (pcPlayer.position + Vector3.up - projectile.position).normalized;
+                projectile.velocity = Vector3.Slerp(projectile.velocity.normalized, aim, Time.deltaTime * 4f).normalized * projectile.velocity.magnitude;
+            }
+            Vector3 delta = projectile.velocity * Time.deltaTime;
+            RaycastHit closest = default;
+            bool found = TryFindServerImpact(projectile.position, delta, out closest);
+            if (found)
+            {
+                PCHealth hitPlayer = closest.collider.GetComponentInParent<PCHealth>();
+                if (projectile.thrown)
+                {
+                    vrCombat.Explode(closest.point);
+                    BroadcastSoundRpc(1, closest.point);
+                }
+                else if (hitPlayer != null)
+                {
+                    bool blocked = hitPlayer.TryTakeProjectileDamage(vrCombat != null ? vrCombat.NetworkDamage : 25f);
+                    if (blocked) { vrCombat?.ApplyNetworkMissPenalty(); BroadcastSoundRpc(3, projectile.position); }
+                    else if (hitPlayer.ConsumeDrownPlate()) vrHealth.TakeDamage(30f);
+                    BroadcastSoundRpc(1, closest.point);
+                }
+                else { vrCombat?.ApplyNetworkMissPenalty(); BroadcastSoundRpc(3, closest.point); BroadcastSoundRpc(1, closest.point); }
+                WarningDirection = "";
+                RemoveServerProjectile(i, projectile.id);
+            }
+            else if (projectile.position.y < -1f || Mathf.Abs(projectile.position.x) > 18f || Mathf.Abs(projectile.position.z) > 13f)
+            { vrCombat?.ApplyNetworkMissPenalty(); BroadcastSoundRpc(3, projectile.position); RemoveServerProjectile(i, projectile.id); }
+            else if (Time.time - projectile.born > 8f)
+            { vrCombat?.ApplyNetworkMissPenalty(); BroadcastSoundRpc(3, projectile.position); RemoveServerProjectile(i, projectile.id); }
+            else
+            {
+                if (projectiles.Count > 0 && vrCombat != null && vrPlayer != null && Vector3.Distance(pcPlayer.position, projectile.position) < 6f)
+                {
+                    Vector3 relative = pcPlayer.InverseTransformPoint(projectile.position);
+                    WarningDirection = Mathf.Abs(relative.x) > Mathf.Abs(relative.z) ? (relative.x > 0f ? "오른쪽" : "왼쪽") : (relative.z > 0f ? "앞" : "뒤");
+                }
+                projectile.position += delta;
+                projectiles[i] = projectile;
+            }
+        }
+    }
+
+    private void RemoveServerProjectile(int index, ulong projectileId)
+    {
+        projectiles.RemoveAt(index);
+        DestroyProjectileVisualRpc(projectileId);
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void BroadcastSoundRpc(int soundKind, Vector3 position)
+    {
+        if (audioEffects == null) audioEffects = FindAnyObjectByType<BattleArenaAudio>();
+        if (audioEffects == null) return;
+        switch (soundKind)
+        {
+            case 0: audioEffects.PlayShot(position); break;
+            case 1: audioEffects.PlayImpact(position); break;
+            case 3: audioEffects.PlayMiss(position); break;
+        }
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void SpawnProjectileVisualRpc(ulong projectileId, Vector3 origin, Vector3 velocity, float radius, bool thrown)
+    {
+        if (visualProjectiles.ContainsKey(projectileId)) return;
+        GameObject view = GameObject.CreatePrimitive(PrimitiveType.Sphere);
+        view.name = "NetworkProjectileVisual";
+        view.transform.position = origin;
+        view.transform.localScale = Vector3.one * Mathf.Clamp(radius * 2f, .2f, 1f);
+        Collider collider = view.GetComponent<Collider>();
+        if (collider != null) { collider.enabled=false; Destroy(collider); }
+        if (thrown) VRCombatTester.TintThrown(view);
+        else GetComponent<Semicolon.Games.BattleArena.ArenaStage>()?.Bolt(view,velocity.normalized);
+        visualProjectiles.Add(projectileId, new VisualProjectile { view = view, velocity = velocity, born = Time.time, thrown = thrown });
+    }
+
+    [Rpc(SendTo.ClientsAndHost)]
+    private void DestroyProjectileVisualRpc(ulong projectileId)
+    {
+        if (!visualProjectiles.TryGetValue(projectileId, out VisualProjectile visual)) return;
+        if (visual.view != null) Destroy(visual.view);
+        visualProjectiles.Remove(projectileId);
+    }
+
+    private void UpdateProjectileVisuals()
+    {
+        if (visualProjectiles.Count == 0) return;
+        List<ulong> expired = null;
+        var keys = new List<ulong>(visualProjectiles.Keys);
+        foreach (ulong id in keys)
+        {
+            VisualProjectile visual = visualProjectiles[id];
+            if (visual.view == null || Time.time - visual.born > 9f)
+            { if (visual.view != null) Destroy(visual.view); (expired ??= new List<ulong>()).Add(id); continue; }
+            if (visual.thrown) visual.velocity += Physics.gravity * Time.deltaTime;
+            visual.view.transform.position += visual.velocity * Time.deltaTime;
+            visualProjectiles[id] = visual;
+        }
+        if (expired != null) foreach (ulong id in expired) visualProjectiles.Remove(id);
+    }
+
+    private bool TryFindServerImpact(Vector3 origin, Vector3 delta, out RaycastHit closest)
+    {
+        closest = default;
+        float worldDistance = float.MaxValue;
+        float pcDistance = float.MaxValue;
+        RaycastHit worldHit = default, pcHit = default;
+        RaycastHit[] hits = Physics.SphereCastAll(origin, VRCombatTester.BaseRadius, delta.normalized, delta.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+        foreach (RaycastHit hit in hits)
+        {
+            if (hit.collider == null || hit.collider.transform.IsChildOf(vrPlayer)) continue;
+            if (hit.collider.GetComponentInParent<PCHealth>() != null)
+            { if (hit.distance < pcDistance) { pcDistance = hit.distance; pcHit = hit; } }
+            else if (hit.distance < worldDistance) { worldDistance = hit.distance; worldHit = hit; }
+        }
+        if (vrCombat != null && vrCombat.NetworkProjectileRadius > VRCombatTester.BaseRadius)
+        {
+            RaycastHit[] enlarged = Physics.SphereCastAll(origin, vrCombat.NetworkProjectileRadius, delta.normalized, delta.magnitude, Physics.DefaultRaycastLayers, QueryTriggerInteraction.Collide);
+            foreach (RaycastHit hit in enlarged)
+                if (hit.collider != null && !hit.collider.transform.IsChildOf(vrPlayer) && hit.collider.GetComponentInParent<PCHealth>() != null && hit.distance < pcDistance)
+                { pcDistance = hit.distance; pcHit = hit; }
+        }
+        if (worldDistance == float.MaxValue && pcDistance == float.MaxValue) return false;
+        closest = pcDistance < worldDistance ? pcHit : worldHit;
+        return true;
+    }
+}
