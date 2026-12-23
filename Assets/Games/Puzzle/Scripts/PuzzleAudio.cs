@@ -119,7 +119,7 @@ namespace Semicolon.Games.Puzzle
                 cues.Stop();
                 if(ending)Cue(result==PuzzleResult.Won?arrival:abort);
             }
-            else if(running && seed==game.Seed.Value)
+            else if(running && seed==game.Seed.Value && (game.IsHost || game.Mission!=2 || game.FinalSync))
             {
                 if(game.Mistakes.Value>mistakes)Cue(fault);
                 else if(game.Solved.Value>solved || (!practiceEnd && game.PracticeComplete) || (!sync && game.FinalSync))Cue(connected);

@@ -3,7 +3,6 @@ using Semicolon.Core;
 using UnityEngine;
 using UnityEngine.InputSystem;
 using UnityEngine.XR;
-using UnityEngine.XR.Hands;
 using CommonUsages = UnityEngine.XR.CommonUsages;
 
 namespace Semicolon.Games.Puzzle
@@ -11,6 +10,8 @@ namespace Semicolon.Games.Puzzle
     public sealed class ValveConsole : MonoBehaviour
     {
         const float Depth = 1.45f;
+        const int PanelQueue = 4000, LabelQueue = 4030;
+        const float EstimatedStandingHeight = 1.65f;
         public static Vector3 Anchor(int i, int count) => new((i-(count-1)*.5f)*.365f,-.18f,Depth);
         public bool Visible => board && board.gameObject.activeSelf;
         PuzzleManager game;
@@ -18,9 +19,21 @@ namespace Semicolon.Games.Puzzle
         Camera eye, pcEye;
         CoopPlayer pc;
         QuestConnectionPanel lobby;
-        readonly List<GameObject> hidden = new();
+        Transform questRig;
+        Vector3 previousRigPosition;
+        Quaternion previousRigRotation;
+        CameraClearFlags previousClearFlags;
+        Color previousBackground;
+        float previousNearClip;
+        bool sharedCamera;
+        int observedTracking = -1;
+        XRInputSubsystem floorSubsystem;
+        TrackingOriginModeFlags previousOriginMode;
+        bool changedOriginMode, floorAligned, floorRequested;
+        Vector3 boardHome;
         readonly List<XRNodeState> nodes = new();
         readonly List<Material> materials = new();
+        readonly List<TextMesh> labels = new();
         readonly List<Mesh> meshes = new();
         readonly bool[] held = {true,true};
         readonly LineRenderer[] rays = new LineRenderer[2];
@@ -28,10 +41,10 @@ namespace Semicolon.Games.Puzzle
         TextMesh[] codes;
         TextMesh status;
         PuzzleResult seenResult;
-        float resultTime;
+        MissionFinale cinema;
         string ResultStatus()
         {
-            float t=Time.time-resultTime;
+            float t=game.EndingAge;
             if(t>=MissionFinale.End)return PuzzleCopy.Score(game);
             if(seenResult==PuzzleResult.Won)return t<5?"기압 정상":t<MissionFinale.Approach?"달 궤도 진입 중":"착륙 중";
             return t<5?"기압 위험":t<MissionFinale.Approach?"자세 제어 상실":"구조 신호 송신";
@@ -50,6 +63,7 @@ namespace Semicolon.Games.Puzzle
         {
             chart=new GameObject("Guidance");
             chart.transform.SetParent(board,false);
+            chart.SetActive(false);
             var points=new Vector3[36];
             var indices=new int[54];
             for(int i=0;i<9;i++)
@@ -65,7 +79,7 @@ namespace Semicolon.Games.Puzzle
             meshes.Add(grid);
             chart.AddComponent<MeshFilter>().sharedMesh=grid;
             var map=Paint(Color.white);
-            map.SetTexture("_BaseMap",RouteSymbols.Atlas);
+            map.mainTexture=RouteSymbols.Atlas;
             chart.AddComponent<MeshRenderer>().sharedMaterial=map;
             success=new GameObject("Accepted").AddComponent<LineRenderer>();
             success.transform.SetParent(board,false);
@@ -88,8 +102,9 @@ namespace Semicolon.Games.Puzzle
 
         void UpdateChart()
         {
-            chart.SetActive(mode==2 && !game.Briefing);
-            if(mode!=2 || lastCell==game.Cell.Value)return;
+            bool preview=mode==2 && game.SoloTest && !game.Briefing;
+            chart.SetActive(preview);
+            if(!preview || lastCell==game.Cell.Value)return;
             lastCell=game.Cell.Value;
             for(int i=0;i<9;i++)
             {
@@ -100,6 +115,28 @@ namespace Semicolon.Games.Puzzle
                 coords[4*i+3]=new(r.xMax,r.yMin);
             }
             grid.uv=coords;
+        }
+
+        static readonly Vector3[] Directions = { Vector3.left, Vector3.up, Vector3.down, Vector3.right };
+
+        void DirectionsOnly()
+        {
+            // Show the input itself, never whether the host accepted or rejected the move.
+            status.text=footer.text=relay.text="";
+            success.enabled=false;
+            feedbackIndex=-1;
+            errors=game.Mistakes.Value;
+            solved=game.Solved.Value;
+            previousProgress=game.Progress.Value;
+            previousCell=game.Cell.Value;
+            for(int i=0;i<4;i++)
+            {
+                codes[i].text=legends[i].text="";
+                Vector3 home=Directions[i]*.34f;
+                if(i==selected && Time.unscaledTime-lastPress<.12f) home.z=.013f;
+                valves[i].transform.localPosition=home;
+            }
+            if(Time.unscaledTime-lastPress>.12f) selected=-1;
         }
 
         void Feedback()
@@ -150,6 +187,8 @@ namespace Semicolon.Games.Puzzle
         {
             var mat = new Material(Resources.Load<Material>("QuestPanelBase"));
             mat.SetColor("_BaseColor",c);
+            mat.SetFloat("_AlphaMask",0f);
+            mat.renderQueue=PanelQueue;
             materials.Add(mat);
             return mat;
         }
@@ -174,11 +213,29 @@ namespace Semicolon.Games.Puzzle
             t.anchor = TextAnchor.MiddleCenter;
             t.alignment = TextAlignment.Center;
             t.font=PuzzleStyle.Face;
-            t.GetComponent<MeshRenderer>().sharedMaterial=t.font.material;
+            var material = Paint(color);
+            material.SetFloat("_AlphaMask",1f);
+            material.renderQueue=LabelQueue;
+            material.mainTexture=t.font.material.mainTexture;
+            t.GetComponent<MeshRenderer>().sharedMaterial=material;
+            labels.Add(t);
             t.fontSize = 80;
             t.characterSize = height * .18f;
             t.color = color;
             return t;
+        }
+
+        void SetLabelFont(TextMesh label, Font font)
+        {
+            label.font=font;
+            label.GetComponent<MeshRenderer>().sharedMaterial.mainTexture=font.material.mainTexture;
+        }
+
+        void RefreshFontAtlas(Font font)
+        {
+            foreach(var label in labels)
+                if(label && label.font==font)
+                    label.GetComponent<MeshRenderer>().sharedMaterial.mainTexture=font.material.mainTexture;
         }
 
         void Icon(Transform wheel,int index)
@@ -207,6 +264,7 @@ namespace Semicolon.Games.Puzzle
         void Awake()
         {
             game = GetComponent<PuzzleManager>();
+            Font.textureRebuilt += RefreshFontAtlas;
             board = new GameObject("Oxygen manifold").transform;
             board.SetParent(transform,false);
             board.localPosition = Vector3.forward*Depth;
@@ -216,7 +274,7 @@ namespace Semicolon.Games.Puzzle
             cyan = Paint(PuzzleStyle.Cyan);
             var glass=new Material(Resources.Load<Shader>("PuzzleGlass"));
             // The backing must draw before every transparent text mesh, even at an angle.
-            glass.renderQueue=(int)UnityEngine.Rendering.RenderQueue.Transparent-10;
+            glass.renderQueue=PanelQueue-10;
             glass.SetColor("_BaseColor",PuzzleStyle.Glass);
             glass.SetColor("_Edge",PuzzleStyle.Edge);
             materials.Add(glass);
@@ -238,8 +296,7 @@ namespace Semicolon.Games.Puzzle
             {
                 var pos = Anchor(i,valves.Length)-Vector3.forward*Depth;
                 codes[i]=Label(new(pos.x,.155f,-.01f),.092f,Color.white);
-                codes[i].font=PuzzleStyle.Display;
-                codes[i].GetComponent<MeshRenderer>().sharedMaterial=PuzzleStyle.Display.material;
+                SetLabelFont(codes[i],PuzzleStyle.Display);
                 codes[i].text="--";
                 var wheel = new GameObject("Valve "+(i+1)).transform;
                 wheel.SetParent(board,false);
@@ -281,20 +338,18 @@ namespace Semicolon.Games.Puzzle
             {
                 intro=new GameObject("Instructions").transform;
                 intro.SetParent(board,false);
-                Part(intro,new(0,.12f,.06f),new(1.66f,.58f,.025f),rim);
-                Part(intro,new(0,.12f,.04f),new(1.62f,.54f,.025f),dark);
-                message=Label(new(0,.12f,0),.027f,Color.white);
+                Part(intro,new(0,.02f,.06f),new(1.66f,1.12f,.025f),rim);
+                Part(intro,new(0,.02f,.04f),new(1.62f,1.08f,.025f),dark);
+                message=Label(new(0,.09f,0),.023f,Color.white);
                 message.transform.SetParent(intro,false);
                 introFont=PuzzleStyle.Face;
                 if(introFont)
                 {
-                    message.font=introFont;
-                    message.GetComponent<Renderer>().sharedMaterial=introFont.material;
+                    SetLabelFont(message,introFont);
                 }
-                skip=Label(new(0,-.25f,0),.017f,Color.white);
+                skip=Label(new(0,-.43f,0),.017f,Color.white);
                 skip.transform.SetParent(intro,false);
-                skip.font=message.font;
-                skip.GetComponent<Renderer>().sharedMaterial=message.GetComponent<Renderer>().sharedMaterial;
+                SetLabelFont(skip,message.font);
                 for(int i=0;i<2;i++)
                 {
                     var l=new GameObject("Ready arc").AddComponent<LineRenderer>();
@@ -306,10 +361,33 @@ namespace Semicolon.Games.Puzzle
                 }
             }
             foreach(Transform child in board) child.gameObject.SetActive(child==intro?game.Briefing:!game.Briefing);
-            if(!game.Briefing)return;
-            skip.text=game.VrReady.Value>=1?"준비 완료":game.Instructions?PuzzleCopy.Skip:"";
-            message.text=!game.Instructions?StationDeck.Transmission(game.BriefingTime):
-                PuzzleCopy.Quest+"\n"+PuzzleCopy.Rules+"\n"+PuzzleCopy.Ready;
+            if(!game.Briefing)
+            {
+                if(!game.SoloTest) board.SetPositionAndRotation(boardHome,Quaternion.identity);
+                mode=-2;
+                return;
+            }
+            if(!game.SoloTest && eye)
+            {
+                board.gameObject.SetActive(true);
+                board.SetPositionAndRotation(eye.transform.position+eye.transform.forward*Depth,eye.transform.rotation);
+            }
+            skip.text=game.VrReady.Value>=1?"VR 준비 완료":game.Instructions?PuzzleCopy.Skip:"";
+            if (!game.Instructions)
+            {
+                message.characterSize=.027f*.18f;
+                message.text="달 기지 / 긴급 교신\n"+StationDeck.Transmission(game.BriefingTime);
+            }
+            else
+            {
+                message.characterSize=.021f*.18f;
+                string pcStatus=game.PcReady.Value>=1?"준비 완료":"준비 중";
+                string vrStatus=game.VrReady.Value>=1?"준비 완료":"준비 중";
+                message.text="두 사람이 함께 비상 착륙을 준비한다\n\n"+
+                    $"PC · 현장 탐색  [{pcStatus}]\n이동 WASD · 시점 마우스 · 문 열기 E · 달리기 Shift\n코드, 순서, 배선, 항로를 VR 팀원에게 알려 주세요.\n\n"+
+                    $"VR · 장치 조작  [{vrStatus}]\n"+PuzzleCopy.Quest+"\nPC 팀원의 안내를 기다려 주세요.\n\n"+
+                    PuzzleCopy.Rules+"\n"+PuzzleCopy.Ready;
+            }
             for(int i=0;i<2;i++)
             {
                 int count=game.Instructions?(int)((i==0?game.PcReady.Value:game.VrReady.Value)*60):0;
@@ -317,7 +395,7 @@ namespace Semicolon.Games.Puzzle
                 for(int j=0;j<=count && count>0;j++)
                 {
                     float a=j*Mathf.PI/60;
-                    arcs[i].SetPosition(j,new((i==0?-1:1)*.119f*Mathf.Sin(a),-.25f+.119f*Mathf.Cos(a),0));
+                    arcs[i].SetPosition(j,new((i==0?-1:1)*.119f*Mathf.Sin(a),-.43f+.099f*Mathf.Cos(a),0));
                 }
             }
         }
@@ -326,20 +404,28 @@ namespace Semicolon.Games.Puzzle
         {
             foreach (var cam in FindObjectsByType<Camera>(FindObjectsInactive.Include))
                 if (cam.gameObject.scene == gameObject.scene && cam.CompareTag("MainCamera")) eye=cam;
+            if (!game.SoloTest)
+            {
+                lobby = QuestConnectionPanel.Instance;
+                if (lobby && lobby.ViewCamera)
+                {
+                    if (eye && eye != lobby.ViewCamera) eye.gameObject.SetActive(false);
+                    eye = lobby.ViewCamera;
+                    sharedCamera = true;
+                    questRig = eye.transform.parent;
+                    previousRigPosition = questRig.position;
+                    previousRigRotation = questRig.rotation;
+                    previousClearFlags = eye.clearFlags;
+                    previousBackground = eye.backgroundColor;
+                    previousNearClip = eye.nearClipPlane;
+                }
+            }
             if (!eye) { Debug.LogError("[Puzzle] No station camera"); enabled=false; return; }
             eye.clearFlags=CameraClearFlags.SolidColor;
             eye.backgroundColor=new Color(.01f,.023f,.05f);
             if (game.SoloTest) return;
-            hands=gameObject.AddComponent<PuzzleHands>();
-            lobby=FindAnyObjectByType<QuestConnectionPanel>();
-            if (lobby)
-            {
-                lobby.enabled=false;
-                Hide(GameObject.Find("QuestConnectionPanel"));
-                foreach (Transform child in lobby.transform)
-                    if (child.name=="QuestCameraRig" || child.name.EndsWith(" Controller") ||
-                        child.name.EndsWith(" Aim Dot") || child.name.EndsWith(" Controller Ray")) Hide(child.gameObject);
-            }
+            cinema=gameObject.AddComponent<MissionFinale>();
+            if (!sharedCamera) hands=gameObject.AddComponent<PuzzleHands>();
             eye.nearClipPlane=.045f;
             for (int i=0;i<2;i++)
             {
@@ -351,13 +437,6 @@ namespace Semicolon.Games.Puzzle
                 ray.endWidth=.003f;
                 rays[i]=ray;
             }
-        }
-
-        void Hide(GameObject go)
-        {
-            if (!go || !go.activeSelf) return;
-            hidden.Add(go);
-            go.SetActive(false);
         }
 
         void Preview(bool open)
@@ -408,29 +487,46 @@ namespace Semicolon.Games.Puzzle
             }
             else
             {
-                InputTracking.GetNodeStates(nodes);
                 bool tracked=false;
-                foreach (var node in nodes)
+                if (sharedCamera)
                 {
-                    if (node.nodeType!=XRNode.Head || !node.TryGetPosition(out var p) || !node.TryGetRotation(out var q)) continue;
-                    if (!aligned)
+                    tracked = lobby.IsHeadTracked;
+                    bool floor = EnsureFloorTracking();
+                    if (tracked && (!aligned || observedTracking != lobby.TrackingRevision || floorAligned != floor))
                     {
-                        originRotation=Quaternion.Euler(0,-q.eulerAngles.y,0);
-                        origin=p;
-                        aligned=true;
-                        board.gameObject.SetActive(true);
+                        observedTracking = lobby.TrackingRevision;
+                        Align(eye.transform.localPosition, eye.transform.localRotation, floor);
+                        questRig.SetPositionAndRotation(originRotation * -origin, originRotation);
                     }
-                    eye.transform.SetPositionAndRotation(originRotation*(p-origin),originRotation*q);
-                    tracked=true;
-                    break;
+                    if (!tracked) aligned = false;
+                }
+                else
+                {
+                    InputTracking.GetNodeStates(nodes);
+                    foreach (var node in nodes)
+                    {
+                        if (node.nodeType!=XRNode.Head || !node.TryGetPosition(out var p) || !node.TryGetRotation(out var q)) continue;
+                        if (!aligned) Align(p, q, false);
+                        eye.transform.SetPositionAndRotation(originRotation*(p-origin),originRotation*q);
+                        tracked=true;
+                        break;
+                    }
+                }
+                cinema.Tick(game.Result.Value,eye,game.EndingAge,true);
+                if (cinema.ScreenVisible)
+                {
+                    foreach(var ray in rays) ray.enabled=false;
+                    cinema.Caption(game, lobby && lobby.IsGameMenuOpen);
+                    return;
                 }
                 if(hands)hands.Draw(tracked,origin,originRotation);
                 if(game.Briefing || (intro && intro.gameObject.activeSelf)) InstructionScreen();
                 bool pinching=false;
                 aimed=false;
+                bool menuOpen = lobby && lobby.IsGameMenuOpen;
                 for (int i=0;i<2;i++)
                 {
-                    if (!tracked || !Pointer(i,out var ray,out bool pressed))
+                    if (menuOpen || !tracked || !Pointer(i,out var ray,out bool pressed))
                     {
                         rays[i].enabled=false;
                         held[i]=true;
@@ -444,8 +540,10 @@ namespace Semicolon.Games.Puzzle
                 game.SetQuestHold(pinching);
                 if(game.Instructions && Time.unscaledTime-lastPointerTime>.8f)
                     skip.text="손을 시야 안에 두고 손가락을 펴세요";
+                if(game.Briefing) return;
             }
-            int task=game.Running.Value?(game.Unlocked.Value?game.Mission:-1):0;
+            // Valve identity is shared information; the host still decides when an input is allowed.
+            int task=game.Running.Value?(game.Unlocked.Value || game.Mission==0 ? game.Mission : -1):0;
             if(mode!=task || seed!=game.Seed.Value)
             {
                 mode=task;
@@ -488,6 +586,11 @@ namespace Semicolon.Games.Puzzle
             }
             relay.text=mode==1?$"전력 복구    {game.Progress.Value} / {game.Required}":"";
             UpdateChart();
+            if(mode==2 && !game.SoloTest && !game.FinalSync)
+            {
+                DirectionsOnly();
+                return;
+            }
             Feedback();
             footer.text=(!game.Unlocked.Value?PuzzleCopy.Wait:mode==0?"코드에 맞는 밸브를 누르세요.":mode==1?"문자를 순서대로 누르세요.":"도착점까지 이동하세요.")+
                 (game.SoloTest?"":"   ·   조준 후 핀치");
@@ -495,7 +598,7 @@ namespace Semicolon.Games.Puzzle
                 footer.text=mode==3?$"배선 {game.Progress.Value}/2  ·  "+(game.Plug.Value<0?"연결할 단자를 하나 선택하세요":"짝을 누르세요 · 같은 번호로 취소"):
                     mode==1?"팀원이 부르는 순서대로 누르세요":game.ReturnLeg?"복귀  2/2 · 원을 깃발로 이동하세요":"접근  1/2 · 원을 깃발로 이동하세요";
             if(mode==3 && !game.CanWire)footer.text="PC가 E로 차단기를 잡을 때까지 기다리세요";
-            if(seenResult!=game.Result.Value){seenResult=game.Result.Value;resultTime=Time.time;}
+            if(seenResult!=game.Result.Value){seenResult=game.Result.Value;}
             status.text=game.Briefing ? "준비 중" : game.Running.Value
                 ? $"남은 시간  {Mathf.CeilToInt(game.TimeLeft):00}초    ·    복구  {game.Solved.Value}/{game.Target}    ·    실수  {game.Mistakes.Value}/{game.MistakeLimit}"
                 : seenResult==PuzzleResult.None?PuzzleCopy.Standby:ResultStatus();
@@ -518,9 +621,9 @@ namespace Semicolon.Games.Puzzle
                 status.text=$"비상 복구  {game.PcReady.Value:P0}   ·   {Mathf.CeilToInt(game.TimeLeft)}초";
                 footer.text=game.VrReady.Value>0?"손가락을 맞댄 채 유지하세요":"손가락을 벌렸다가 PC와 동시에 핀치를 유지하세요";
             }
-            if(!game.SoloTest && game.Running.Value && Time.unscaledTime-lastPointerTime>.8f)
+            if(!game.SoloTest && game.Running.Value && game.Unlocked.Value && Time.unscaledTime-lastPointerTime>.8f)
                 footer.text="손을 시야 안에 두고 손가락을 펴세요";
-            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && Time.time-resultTime>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
+            if (!game.Running.Value) { footer.text=seenResult!=PuzzleResult.None && game.EndingAge>=MissionFinale.End?PuzzleCopy.Retry:""; foreach (var code in codes) code.text="--"; }
             if(selected>=0 && Time.unscaledTime-lastPress>.85f)selected=-1;
             if (selected>=0 && mode==0)
             {
@@ -530,16 +633,51 @@ namespace Semicolon.Games.Puzzle
             }
         }
 
+        bool EnsureFloorTracking()
+        {
+            var subsystem = lobby != null ? lobby.TrackingInputSubsystem : null;
+            if (subsystem == null || !subsystem.running) return false;
+            if (floorSubsystem != subsystem)
+            {
+                floorSubsystem=subsystem;
+                previousOriginMode=subsystem.GetTrackingOriginMode();
+                changedOriginMode=false;
+                floorRequested=false;
+            }
+            if ((subsystem.GetTrackingOriginMode() & TrackingOriginModeFlags.Floor) != 0)
+            {
+                floorRequested=false;
+                return true;
+            }
+            if (!floorRequested && (subsystem.GetSupportedTrackingOriginModes() & TrackingOriginModeFlags.Floor) != 0)
+            {
+                floorRequested=true;
+                if (subsystem.TrySetTrackingOriginMode(TrackingOriginModeFlags.Floor)) changedOriginMode=true;
+            }
+            return false;
+        }
+
+        void Align(Vector3 position, Quaternion rotation, bool floorTracking)
+        {
+            originRotation = Quaternion.Euler(0, -rotation.eulerAngles.y, 0);
+            origin = position;
+            // A floor-based OpenXR pose has y=0 on the real floor. Keep that plane at the ship deck.
+            origin.y = floorTracking ? -TransitHull.DeckSurfaceY : position.y-(TransitHull.DeckSurfaceY+EstimatedStandingHeight);
+            floorAligned=floorTracking;
+            boardHome=originRotation*(position-origin)+Vector3.forward*Depth;
+            board.SetPositionAndRotation(boardHome,Quaternion.identity);
+            aligned = true;
+            board.gameObject.SetActive(true);
+        }
+
         bool Pointer(int side,out Ray ray,out bool pressed)
         {
-            var hand=side==0 ? MetaAimHand.left : MetaAimHand.right;
             Vector3 p;
             Quaternion q;
-            if (hand!=null && hand.added && hand.isTracked.isPressed && ((MetaAimFlags)hand.aimFlags.ReadValue() & MetaAimFlags.Valid)!=0)
+            if (QuestHandInput.TryGetAim(side == 0, out Pose aim, out pressed))
             {
-                p=hand.devicePosition.ReadValue();
-                q=hand.deviceRotation.ReadValue();
-                pressed=hand.indexPressed.isPressed;
+                p=aim.position;
+                q=aim.rotation;
             }
             else
             {
@@ -582,10 +720,22 @@ namespace Semicolon.Games.Puzzle
 
         void OnDestroy()
         {
+            Font.textureRebuilt -= RefreshFontAtlas;
+            if (changedOriginMode && floorSubsystem != null && floorSubsystem.running && previousOriginMode != TrackingOriginModeFlags.Unknown)
+                floorSubsystem.TrySetTrackingOriginMode(previousOriginMode);
             if (pc && Visible) Preview(false);
             if(hands)Destroy(hands);
-            if (lobby) lobby.enabled=true;
-            foreach (var obj in hidden) if (obj) obj.SetActive(true);
+            if (sharedCamera)
+            {
+                if (questRig) questRig.SetPositionAndRotation(previousRigPosition, previousRigRotation);
+                if (eye)
+                {
+                    eye.clearFlags = previousClearFlags;
+                    eye.backgroundColor = previousBackground;
+                    eye.nearClipPlane = previousNearClip;
+                }
+                QuestHandInput.Refresh();
+            }
             if (board) Destroy(board.gameObject);
             foreach (var m in materials) Destroy(m);
             foreach (var m in meshes) Destroy(m);

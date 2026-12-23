@@ -14,7 +14,7 @@
 
 각 전용 폴더에 Scenes, Scripts, Prefabs, Art가 있다. 게임 콘텐츠는 아직 비어 있다. 기존 Assets/Game/Scenes/TestRoom.unity는 공통 연결과 상호작용을 살펴보는 예제다. Assets/Core는 세 게임이 함께 쓰는 연결 코드다.
 
-    UnityProject/
+    semicolon-vr/
     ├── Assets/
     │   ├── Core/                    공통 연결·플레이어·UI
     │   ├── Game/                    기존 TestRoom 예제
@@ -43,7 +43,7 @@ Quest 게임 플레이용 VR 플레이어, 이동·잡기·사격, 머리·손 �
 1. 자기 게임의 Scene, Script, Prefab, Art는 자기 전용 폴더에 둔다. 각 폴더의 CHANGELOG.md에 작업 내용과 테스트 결과를 적는다.
 2. Assets/Core, Packages, ProjectSettings, Assets/Settings 및 공통 Bootstrap Scene을 바꿔야 하면 조장에게 먼저 변경 이유와 영향을 알리고 별도 Pull Request로 검토한다. 게임 Scene에 두 번째 NetworkManager를 만들지 않는다.
 3. NetworkObject가 필요한 Prefab은 공통 NetworkManager의 Prefab 등록을 확인한다. 클라이언트 요청의 거리·권한·승패 판정은 Host에서 검사한다.
-4. 새 Scene을 Build Profiles에 추가하고 Bootstrap을 첫 Scene으로 유지한다. 두 명이 연결되면 PC Host 화면의 Scene 칸에 Scene 이름을 넣고 Load Scene을 누른다. Scene 이름이 빌드 목록에 없으면 Console에 경고가 남는다.
+4. 새 Scene을 Build Profiles에 추가하고 Bootstrap을 첫 Scene으로 유지한다. 두 명이 연결되면 Quest의 맵 선택 패널에서 Scene을 선택한다. 새 맵은 Quest 선택 항목과 서버 허용 목록에 등록한다.
 5. 같은 Unity Scene이나 공통 설정을 두 사람이 동시에 수정하면 충돌 해결이 어렵다. 게임별 Scene은 자기 폴더에 따로 만들고, 공통 파일 변경은 담당자와 조율한다.
 6. Semicolon > Build Test Room은 Bootstrap, TestRoom, CoopPlayer Prefab과 빌드 Scene 목록을 다시 만든다. 팀 작업 중 실행하지 않는다.
 7. Pull Request에는 변경 파일, 추가 패키지/설정, 새 Scene/Prefab, Editor 컴파일 결과, PC와 Quest에서 직접 확인한 범위를 적는다. 확인하지 않은 기능은 미확인으로 남긴다.
@@ -51,17 +51,17 @@ Quest 게임 플레이용 VR 플레이어, 이동·잡기·사격, 머리·손 �
 ## 각 팀원의 시작 순서
 
 1. GitHub 초대를 수락하고 저장소를 영문 경로의 동기화되지 않는 로컬 폴더에 Clone한다. Unity가 생성하는 Library 캐시를 클라우드 동기화 폴더에 두지 않는다.
-2. Unity Hub에 Clone한 UnityProject 폴더를 추가하고 Editor 6000.7.0f1로 연다. Quest 빌드 담당자는 Android Build Support, SDK/NDK, OpenJDK도 설치한다.
+2. Unity Hub에 Clone한 semicolon-vr 폴더를 추가하고 Editor 6000.7.0f1로 연다. Quest 빌드 담당자는 Android Build Support, SDK/NDK, OpenJDK도 설치한다.
 3. 첫 에셋 가져오기가 끝나면 Console 오류를 확인한다. Bootstrap Scene을 열어 PC Host를 시험한다.
 4. 자기 브랜치를 만들고 자기 게임 폴더에서 Scene과 코드를 만든다. .meta 파일도 커밋한다.
 5. 작업을 Push하고 Pull Request를 main으로 보낸다. 조장이 검토한 뒤 합친다. 합친 후 각 팀원은 main의 최신 변경을 자기 브랜치에 가져온다.
 
 ## 조장이 GitHub 저장소를 만드는 순서
 
-공유용 UnityProject 폴더가 저장소의 최상위 폴더다. 원본 작업 폴더 전체나 TeamShare의 상위 폴더를 게시하지 않는다. 공유용 폴더에는 필요한 Assets, Packages, ProjectSettings와 문서만 있다.
+공유용 semicolon-vr 폴더가 저장소의 최상위 폴더다. 원본 작업 폴더 전체나 TeamShare의 상위 폴더를 게시하지 않는다. 공유용 폴더에는 필요한 Assets, Packages, ProjectSettings와 문서만 있다.
 
 1. GitHub 웹사이트에서 New repository를 열고 예를 들어 semicolon-vr 이름의 비공개 저장소를 만든다. 이미 로컬 파일이 있으므로 웹에서 README, .gitignore, License 초기화는 선택하지 않는다.
-2. 공유용 UnityProject 폴더에서 다음 명령을 실행한다. 이 폴더에 준비된 main 커밋이 있을 때는 remote 연결과 push만 하면 된다.
+2. 공유용 semicolon-vr 폴더에서 다음 명령을 실행한다. 이 폴더에 준비된 main 커밋이 있을 때는 remote 연결과 push만 하면 된다.
 
         git remote add origin https://github.com/내계정/semicolon-vr.git
         git push -u origin main

@@ -87,9 +87,14 @@ namespace Semicolon.Games.Puzzle
             root.transform.localScale=new Vector3(TransitHull.Width,1,1);
             hull=root.AddComponent<TransitHull>();
             Door=gameObject.AddComponent<BridgeDoor>();
+            equipment=gameObject.AddComponent<DeckEquipment>();
+            if(!game.IsHost)
+            {
+                hull.HideClues();
+                return;
+            }
             finale=gameObject.AddComponent<MissionFinale>();
             storyFont=PuzzleStyle.Face;
-            equipment=gameObject.AddComponent<DeckEquipment>();
             alarm=root.AddComponent<AudioSource>();
             gas=new GameObject("Leak").AddComponent<AudioSource>();
             gas.transform.SetParent(root.transform,false);
@@ -143,6 +148,7 @@ namespace Semicolon.Games.Puzzle
         }
 
         CharacterController runner;
+        CoopPlayer walker;
         Vector3 lastStep;
         float sprint, normalFov, stepPhase, previousMinMove;
         AudioSource thump;
@@ -279,8 +285,8 @@ namespace Semicolon.Games.Puzzle
             bool fast=moving && (kb.leftShiftKey.isPressed || kb.rightShiftKey.isPressed);
             float duration=fast?game.sprintAcceleration:game.sprintDeceleration;
             sprint=active?Mathf.MoveTowards(sprint,fast?1:0,dt/Mathf.Max(.01f,duration)):0;
-            // Reuse the horizontal step that Core already resolved against the deck.
-            if(moving && sprint>0)runner.Move(stride*(Mathf.Max(1,game.sprintMultiplier)-1)*sprint+Vector3.down*.002f);
+            // Apply puzzle acceleration to the shared motor's single movement step.
+            if(walker) walker.SetMovementSpeedOverride(walker.WalkSpeed * Mathf.Lerp(1, Mathf.Max(1,game.sprintMultiplier), sprint));
             float distance=Vector3.ProjectOnPlane(runner.transform.position-lastStep,Vector3.up).magnitude;
             lastStep=runner.transform.position;
             view.fieldOfView=normalFov+7*sprint;
@@ -314,7 +320,15 @@ namespace Semicolon.Games.Puzzle
         bool inBriefing, walked;
         void LateUpdate()
         {
-            if (!game.IsSpawned || !game.IsHost) return;
+            if (!game.IsSpawned) return;
+            if (!game.IsHost)
+            {
+                // The VR player sees the same ship and space backdrop without the PC's search clues.
+                hull.Cruise(game.Running.Value,game.Result.Value==PuzzleResult.None);
+                hull.LifeSupport(game.Running.Value && game.Mission==0);
+                hull.Signal(-1,0);
+                return;
+            }
             if (!view)
             {
                 var local = NetworkManager.Singleton.LocalClient?.PlayerObject;
@@ -326,6 +340,8 @@ namespace Semicolon.Games.Puzzle
                 BootSound();
                 BuildVitals();
                 runner=pc.GetComponent<CharacterController>();
+                walker=pc;
+                walker.SetMovementSpeedOverride(walker.WalkSpeed);
                 // Very small vertical steps must still report contact on high-refresh PCs.
                 previousMinMove=runner.minMoveDistance;
                 runner.minMoveDistance=0;
@@ -376,7 +392,7 @@ namespace Semicolon.Games.Puzzle
             if(!freeze && paused){paused.enabled=true;paused=null;}
             bool preview=game.TryGetComponent<ValveConsole>(out var soloBoard) && soloBoard.Visible;
             Door.Tick(view.transform.position,!preview && !freeze && game.Result.Value==PuzzleResult.None);
-            finale.Tick(game.Result.Value,view);
+            finale.Tick(game.Result.Value,view,game.EndingAge);
             Vitals();
             hull.Cruise(game.Running.Value,game.Result.Value==PuzzleResult.None);
             int next=game.Running.Value && !freeze?game.CurrentLeakSector.Value:-1;
@@ -458,6 +474,7 @@ namespace Semicolon.Games.Puzzle
 
         void OnDestroy()
         {
+            if(walker)walker.SetMovementSpeedOverride(null);
             if(runner)runner.minMoveDistance=previousMinMove;
             if(view){view.transform.localPosition=rest;view.fieldOfView=normalFov;}
             if (restoreSession && session) session.enabled=true;

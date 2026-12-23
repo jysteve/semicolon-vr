@@ -14,8 +14,8 @@ namespace Semicolon.Core.Editor
             const string path = "Assets/Core/UI/Resources/QuestPanelBase.mat";
             Directory.CreateDirectory("Assets/Core/UI/Resources");
             AssetDatabase.Refresh();
-            var shader = Shader.Find("Universal Render Pipeline/Unlit");
-            if (shader == null) throw new Exception("URP Unlit shader is unavailable in the Editor");
+            var shader = Shader.Find("Semicolon/QuestOverlay");
+            if (shader == null) throw new Exception("Quest overlay shader is unavailable in the Editor");
             var material = AssetDatabase.LoadAssetAtPath<Material>(path);
             if (material == null)
             {
@@ -31,7 +31,21 @@ namespace Semicolon.Core.Editor
 
         public static void Build()
         {
-            string output = Path.GetFullPath("Builds/QuestTest.apk");
+            BuildTo("Builds/QuestTest.apk");
+        }
+
+        [MenuItem("Semicolon/Build Quest JumpMap APK")]
+        public static void BuildJumpMap()
+        {
+            BuildTo("Builds/QuestJumpMap.apk");
+        }
+
+        private static void BuildTo(string outputPath)
+        {
+            // Refresh the Quest hand/controller features before packaging; switching
+            // branches or profiles must not silently disable them in a later APK.
+            TemplateBuilder.ConfigureAndroidOpenXR();
+            string output = Path.GetFullPath(outputPath);
             Directory.CreateDirectory(Path.GetDirectoryName(output));
             var scenes = Array.ConvertAll(EditorBuildSettings.scenes, scene => scene.path);
             var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions

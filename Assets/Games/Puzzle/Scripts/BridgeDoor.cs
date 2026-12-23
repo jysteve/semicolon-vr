@@ -25,8 +25,8 @@ namespace Semicolon.Games.Puzzle
             if(!paints.TryGetValue(color,out var mat))
             {
                 ColorUtility.TryParseHtmlString("#"+color,out var c);
-                mat=new Material(Resources.Load<Material>("QuestPanelBase"));
-                mat.SetColor("_BaseColor",c);
+                mat=new Material(Resources.Load<Shader>("TransitHull"));
+                mat.SetVector("_GearTint",QualitySettings.activeColorSpace==ColorSpace.Linear?c.linear:c);
                 paints[color]=mat;
             }
             go.GetComponent<Renderer>().sharedMaterial=mat;

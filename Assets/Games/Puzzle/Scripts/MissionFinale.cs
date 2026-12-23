@@ -1,4 +1,6 @@
 using UnityEngine;
+using UnityEngine.UI;
+using UnityEngine.Rendering.Universal;
 
 namespace Semicolon.Games.Puzzle
 {
@@ -53,7 +55,69 @@ namespace Semicolon.Games.Puzzle
         public const float Cut=5f, Approach=Cut+7f, End=Approach+6.6f;
         Transform dome;
         readonly Transform[] exhaust=new Transform[2];
-        public float Age=>Time.time-start;
+        public float Age { get; private set; }
+        RenderTexture film;
+        Canvas screen;
+        Text caption;
+        int originalMask;
+        public bool ScreenVisible => screen && screen.gameObject.activeSelf;
+
+        void ShowScreen(Camera view)
+        {
+            if (!screen)
+            {
+                // Render a single cinematic frame for both eyes. Keep the tracked XR camera live.
+                film=new RenderTexture(1280,720,24){name="Puzzle ending"};
+                shot.stereoTargetEye=StereoTargetEyeMask.None;
+                shot.GetUniversalAdditionalCameraData().allowXRRendering=false;
+                shot.targetTexture=film;
+                shot.aspect=16f/9;
+                shot.depth=view.depth-1;
+                screen=new GameObject("Mission screen",typeof(Canvas)).GetComponent<Canvas>();
+                screen.renderMode=RenderMode.WorldSpace;
+                screen.worldCamera=view;
+                screen.transform.SetParent(view.transform,false);
+                screen.transform.localPosition=Vector3.forward*1.6f;
+                screen.transform.localScale=Vector3.one*.0018f;
+                ((RectTransform)screen.transform).sizeDelta=new(1280,720);
+                screen.gameObject.layer=5;
+                var image=screen.gameObject.AddComponent<RawImage>();
+                image.texture=film;
+                image.raycastTarget=false;
+                caption=new GameObject("Result",typeof(Text)).GetComponent<Text>();
+                caption.gameObject.layer=5;
+                caption.transform.SetParent(screen.transform,false);
+                caption.rectTransform.sizeDelta=new(1260,120);
+                caption.rectTransform.anchoredPosition=new(0,-282);
+                caption.font=PuzzleStyle.Face;
+                caption.fontSize=34;
+                caption.alignment=TextAnchor.MiddleCenter;
+                caption.gameObject.AddComponent<Shadow>();
+            }
+            originalMask=view.cullingMask;
+            screen.gameObject.SetActive(true);
+        }
+
+        public void Caption(PuzzleManager game,bool menu)
+        {
+            screen.enabled=!menu;
+            player.cullingMask=menu?originalMask:1<<5;
+            bool won=last==PuzzleResult.Won;
+            caption.text=Age>=End ? (won?"착륙 성공":"착륙 실패")+"\n"+PuzzleCopy.Score(game)
+                : Age<Approach ? (won?"달 궤도로 진입합니다.":"자세 제어에 실패했습니다.")
+                : (won?"추진을 멈추고 착륙합니다.":"구조 신호를 송신합니다.");
+        }
+
+        void Restore()
+        {
+            if(ScreenVisible)
+            {
+                if(player)player.cullingMask=originalMask;
+                screen.gameObject.SetActive(false);
+            }
+            else if(player)player.enabled=true;
+            player=null;
+        }
         public static Vector3 Turbulence(float t,float seed)
         {
             float Channel(float offset,float hz)=>
@@ -250,18 +314,19 @@ namespace Semicolon.Games.Puzzle
             }
 
         }
-        public void Tick(PuzzleResult result,Camera view)
+        public void Tick(PuzzleResult result,Camera view,float elapsed,bool vr=false)
         {
+            Age=result==PuzzleResult.None?0:elapsed;
             if(last!=result)
             {
                 last=result; start=Time.time;
-                if(shot){rush.Stop();stage.gameObject.SetActive(false);view.enabled=true;}
+                if(shot){rush.Stop();stage.gameObject.SetActive(false);Restore();}
                 if(driver){driver.enabled=true; driver=null;}
             }
             Impact=Vector3.zero;
             if(result==PuzzleResult.None)return;
             bool won=result==PuzzleResult.Won;
-            if(!driver)
+            if(!vr && !driver)
             {
                 driver=view.GetComponentInParent<Semicolon.Core.CoopPlayer>();
                 if(driver)driver.enabled=false;
@@ -274,10 +339,14 @@ namespace Semicolon.Games.Puzzle
                 return;
             }
             if(!shot)Build();
-            if(view.enabled) rush.Play();
-            player=view;
-            view.enabled=false;
-            stage.gameObject.SetActive(true);
+            if(!player)
+            {
+                player=view;
+                stage.gameObject.SetActive(true);
+                if(vr) ShowScreen(view);
+                else view.enabled=false;
+                rush.Play();
+            }
             if(Age<Approach || !won)
             {
                 if(outpost)outpost.gameObject.SetActive(false);
@@ -299,7 +368,7 @@ namespace Semicolon.Games.Puzzle
             gear.localScale=new Vector3(1,.15f+.85f*extension,1);
             plume.gameObject.SetActive(t<.95f);
             float burn=Mathf.Min(1,7*(1-t)*(1-t)+.25f);
-            plume.localScale=new Vector3(.63f*burn,(2.3f+.10f*Mathf.Sin(Time.time*9))*burn,.63f*burn);
+            plume.localScale=new Vector3(.63f*burn,(2.3f+.10f*Mathf.Sin(Age*9))*burn,.63f*burn);
             plume.localPosition=new Vector3(0,.47f-plume.localScale.y*.5f,0);
             ship.localPosition=new(0,7*(1-t)*(1-t),0);
             ship.localRotation=Quaternion.Euler(-7*(1-t),-24+24*t,3*Mathf.Sin(t*6)*(1-t));
@@ -351,7 +420,9 @@ namespace Semicolon.Games.Puzzle
         void OnDestroy()
         {
             if(driver)driver.enabled=true;
-            if(player)player.enabled=true;
+            Restore();
+            if(screen)Destroy(screen.gameObject);
+            if(film){if(shot)shot.targetTexture=null;film.Release();Destroy(film);}
             if(stage)Destroy(stage.gameObject);
             if(sweep)Destroy(sweep);
             if(sky)Destroy(sky);

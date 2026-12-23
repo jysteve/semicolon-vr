@@ -10,14 +10,18 @@ Shader "Puzzle/OrbitView"
    HLSLPROGRAM
    #pragma vertex vert
    #pragma fragment frag
+   #pragma multi_compile_instancing
    #include "Packages/com.unity.render-pipelines.universal/ShaderLibrary/Core.hlsl"
    float _Ending, _Travel, _Warp, _Stress;
    float _Approach;
-   struct V {float4 pos:SV_POSITION; float3 world:TEXCOORD0;};
-   V vert(float3 p:POSITION)
+   struct A {float3 pos:POSITION; UNITY_VERTEX_INPUT_INSTANCE_ID};
+   struct V {float4 pos:SV_POSITION; float3 world:TEXCOORD0; UNITY_VERTEX_OUTPUT_STEREO};
+   V vert(A a)
    {
     V o;
-    o.world=TransformObjectToWorld(p);
+    UNITY_SETUP_INSTANCE_ID(a);
+    UNITY_INITIALIZE_VERTEX_OUTPUT_STEREO(o);
+    o.world=TransformObjectToWorld(a.pos);
     o.pos=TransformWorldToHClip(o.world);
     return o;
    }
@@ -65,6 +69,7 @@ Shader "Puzzle/OrbitView"
    }
    half4 frag(V v):SV_Target
    {
+    UNITY_SETUP_STEREO_EYE_INDEX_POST_VERTEX(v);
     float3 r=normalize(v.world-_WorldSpaceCameraPos);
     float3 sky=float3(.003,.006,.014);
     float gas=fbm(r*5+9);

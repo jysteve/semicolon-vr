@@ -17,6 +17,7 @@ namespace Semicolon.Games.Puzzle
         Vector3[][] points, axes;
         int[][] faces;
         public const float Width = 1.25f;
+        public const float DeckSurfaceY = -.92f;
         public static float Bay(int i)=>4+12*i;
         public static int Side(int i)=>i%2==0?-1:1;
         public static Vector3 Leak(int i)=>i==4?new(3.8f,.65f,Bay(4)):new(Side(i)*1.75f,1.32f,Bay(i));
@@ -84,7 +85,7 @@ namespace Semicolon.Games.Puzzle
                 points[i]=mesh.vertices; axes[i]=mesh.normals; faces[i]=mesh.triangles;
                 Destroy(source);
             }
-            Barrier("Deck",new(0,-1.02f,23),new(5,.2f,52));
+            Barrier("Deck",new(0,DeckSurfaceY-.1f,23),new(5,.2f,52));
             Barrier("Hull",new(0,3.6f,23),new(5,.2f,52));
             foreach(int s in new[]{-1,1})
             {
@@ -173,6 +174,12 @@ namespace Semicolon.Games.Puzzle
         }
 
         readonly List<(TextMesh label,int index)> plates=new();
+        public void HideClues()
+        {
+            foreach(var plate in plates) plate.label.gameObject.SetActive(false);
+            Signal(-1,0);
+        }
+
         public void RefreshCodes()
         {
             var manager=GetComponentInParent<PuzzleManager>();
@@ -263,7 +270,7 @@ namespace Semicolon.Games.Puzzle
         void Bridge()
         {
             // Flared command cabin. The centre aisle extends to the forward rail.
-            Barrier("Deck",new(0,-1.02f,37),new(9,.2f,10));
+            Barrier("Deck",new(0,DeckSurfaceY-.1f,37),new(9,.2f,10));
             Barrier("Hull",new(0,1,41.15f),new(9,6,.2f));
             Barrier("Hull",new(0,3.6f,37),new(9,.2f,10));
             Part(new(0,-1,37),new(9,.14f,10),Void);

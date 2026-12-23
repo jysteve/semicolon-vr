@@ -42,7 +42,7 @@
 1. `Bootstrap.unity`에 공통 `NetworkManager`가 **하나** 있다. `SessionController`와 PC `SessionHud`, Quest `QuestConnectionPanel`도 여기에 붙어 있다.
 2. `SessionHud.Start PC Host` → `SessionController.StartHost()` → Unity Transport가 모든 인터페이스에서 UDP `7777` 수신.
 3. Quest 키패드에서 PC의 현재 LAN IPv4를 입력 → `SessionController.StartClient()` → 접속 데이터 `VR`을 보냄 → Host의 승인 콜백이 역할과 2인 제한을 검사.
-4. 접속 후 Host의 Scene 입력 칸에 빌드 목록에 등록한 Scene 이름을 넣고 `Load Scene`을 누른다. 내부에서 NetworkManager.SceneManager.LoadScene을 호출한다. 기본 입력값은 TestRoom이다. 새 입력 UI는 Unity 6000.7.0f1 배치 컴파일에 성공했고 실제 화면 조작은 미확인이다.
+4. 접속 후 Quest 패널에서 `JUMP MAP` 또는 `TEST ROOM`을 선택한다. VR 소유 플레이어의 RPC를 호스트가 검증하고 NetworkManager.SceneManager.LoadScene을 호출한다. Quest 실기기 Scene 선택은 미확인이다.
 5. `CoopPlayer.prefab`은 기본 플레이어다. 현재 PC 입력만 구현돼 있고 VR 역할은 표시만 된다.
 6. `NetworkButton.PressRpc()`는 서버로 요청을 보낸다. 현재 서버는 연결 여부만 검사한다. 새 게임은 반드시 서버에서 거리·권한·진행 상태도 재검사한다.
 
@@ -51,7 +51,7 @@
 ## 받은 사람이 여는 순서
 
 1. 압축을 풀 때 **영문·숫자 경로**를 사용한다. 한글 경로에서 Android 빌드 오류가 있었으므로 피한다.
-2. Unity Hub에 압축 해제된 `UnityProject` 폴더를 추가하고 Editor `6000.7.0f1`로 연다. Quest 빌드가 필요하면 그 Editor에 Android Build Support, SDK/NDK, OpenJDK가 있어야 한다.
+2. Unity Hub에 압축 해제된 `semicolon-vr` 폴더를 추가하고 Editor `6000.7.0f1`로 연다. Quest 빌드가 필요하면 그 Editor에 Android Build Support, SDK/NDK, OpenJDK가 있어야 한다.
 3. 첫 실행은 패키지 다운로드와 `Library` 생성 때문에 오래 걸릴 수 있다. `Library`는 공유본에 넣지 않는다. 컴파일 오류가 없는지 Console을 확인한다.
 4. `Assets/Core/Networking/Bootstrap.unity`를 연다. **`Semicolon > Build Test Room`은 처음 실행할 필요가 없다.** 이 명령은 기존 Bootstrap·TestRoom·CoopPlayer Prefab을 다시 생성하므로 작업한 내용을 덮어쓸 수 있다.
 5. PC 테스트는 Play → Game 창의 `Start PC Host`. Quest 테스트는 `Documentation/QUEST_SCREEN.md`와 `Documentation/BUILD_GUIDE.md`를 따른다. IP 주소는 실행 장소마다 달라지므로 예전 주소를 재사용하지 않는다.
